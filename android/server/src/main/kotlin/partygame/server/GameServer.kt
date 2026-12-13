@@ -66,10 +66,9 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
                 session.method == Method.POST && session.uri == "/api/command" -> {
                     val origin = session.headers["origin"]
                     require(origin == null || origin == "http://$address:8080") { "Недопустимый источник" }
-                    require((session.headers["content-length"]?.toLongOrNull() ?: -1) in 1..8192) { "Недопустимый запрос" }
-                    val body = HashMap<String, String>()
-                    session.parseBody(body)
-                    val request = JSONObject(body["postData"] ?: "{}")
+                    val length = session.headers["content-length"]?.toIntOrNull() ?: -1
+                    require(length in 1..8192) { "Недопустимый запрос" }
+                    val request = JSONObject(readUtf8Body(session.inputStream, length))
                     val result = synchronized(lock) { command(request) }
                     runCatching { push.broadcast("refresh") }
                     json(result)

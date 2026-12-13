@@ -17,7 +17,7 @@
         var xhr = new XMLHttpRequest();
         xhr.open(method, url, true);
         xhr.timeout = 4000;
-        if (data) xhr.setRequestHeader("Content-Type","application/json");
+        if (data) xhr.setRequestHeader("Content-Type","application/json; charset=utf-8");
         xhr.onload = function () {
             try { var result = JSON.parse(xhr.responseText); callback(xhr.status >= 200 && xhr.status < 300 ? null : (result.error || "Ошибка сервера"), result); }
             catch (error) { callback("Некорректный ответ сервера"); }
