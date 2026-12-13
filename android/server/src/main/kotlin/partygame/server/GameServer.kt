@@ -68,6 +68,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     asset("index.html", "text/html; charset=utf-8")
                 session.method == Method.GET && session.uri.matches(Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")) ->
                     asset(session.uri.removePrefix("/"), if (session.uri.endsWith(".js")) "application/javascript; charset=utf-8" else "text/css; charset=utf-8")
+                session.method == Method.GET && session.uri in listOf("/music/lobby.wav", "/music/question.wav", "/music/results.wav") ->
+                    audioAsset(session.uri.removePrefix("/"))
                 session.method == Method.GET && session.uri == "/qr" -> qr()
                 session.method == Method.GET && session.uri == "/api/state" ->
                     synchronized(lock) { json(state()) }
@@ -164,6 +166,13 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun asset(path: String, mime: String): Response {
         val bytes = assets.open(path).use { it.readBytes() }
         return newFixedLengthResponse(Response.Status.OK, mime, ByteArrayInputStream(bytes), bytes.size.toLong())
+    }
+
+    private fun audioAsset(path: String): Response {
+        val bytes = assets.open(path).use { it.readBytes() }
+        return newFixedLengthResponse(Response.Status.OK, "audio/wav", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
+            addHeader("Cache-Control", "public, max-age=3600")
+        }
     }
 
     private fun qr(): Response {

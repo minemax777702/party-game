@@ -6,7 +6,9 @@
   "scripts": {
     "build": "vite build",
     "test": "node --test test/*.test.js",
-    "dev": "vite"
+    "dev": "vite",
+    "prebuild": "node scripts/generate-music.js",
+    "predev": "node scripts/generate-music.js"
   },
   "dependencies": {
     "vue": "3.5.47"

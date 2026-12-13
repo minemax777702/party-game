@@ -48,6 +48,7 @@ val buildWeb by tasks.registering(Exec::class) {
     workingDir(webDirectory.asFile)
     commandLine("npm", "run", "build")
     inputs.dir(webDirectory.dir("src"))
+    inputs.dir(webDirectory.dir("scripts"))
     inputs.file(webDirectory.file("package.json"))
     inputs.file(webDirectory.file("vite.config.js"))
     inputs.file(webDirectory.file("tailwind.config.js"))
