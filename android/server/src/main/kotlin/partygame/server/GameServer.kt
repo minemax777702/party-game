@@ -38,7 +38,22 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val lobby = Lobby(administratorName, saved = saved?.lobby)
     private val bank = QuestionBank.all()
     private val quiz = Quiz(bank, SystemClock::elapsedRealtime).apply { saved?.quiz?.let(::restore) }
-    private val party = PartyMatch(SystemClock::elapsedRealtime).apply {
+    private val reviewedWords = ReviewedWordStore(File(checkpointFile.parentFile, "reviewed-words.db"))
+    private var privateSequence = 0L
+    private val party = PartyMatch(
+        SystemClock::elapsedRealtime,
+        isLearnedWord = { word ->
+            runCatching { reviewedWords.contains(word) }.getOrElse { error ->
+                android.util.Log.e("PartyGame", "Could not read reviewed vocabulary", error)
+                false
+            }
+        },
+        rememberWords = { words ->
+            runCatching { reviewedWords.remember(words) }.onFailure { error ->
+                android.util.Log.e("PartyGame", "Could not save reviewed vocabulary", error)
+            }
+        }
+    ).apply {
         configureWordSeconds(savedRoom?.wordSeconds ?: 45)
         savedRoom?.party?.let(::restore)
     }
@@ -93,6 +108,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         scheduler.shutdownNow()
         stop()
         runCatching { push.stop(1000) }
+        synchronized(lock) { reviewedWords.close() }
     }
 
     override fun serve(session: IHTTPSession): Response {
@@ -119,7 +135,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         val snapshot = state()
                         if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
                         response.put("state", snapshot)
-                        if (selectedMode == "WORD_DUEL" && request.optString("action") in setOf("word", "doneWords", "reviewWord", "reconnect")) {
+                        if (selectedMode == "WORD_DUEL" && request.optString("action") in setOf("word", "doneWords", "confirmWords", "reconnect")) {
                             response.put("personal", privateState(request))
                         }
                         runCatching { push.broadcast(snapshot.toString()) }
@@ -139,11 +155,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         require(session != null && session.token == request.optString("token")) { "Сессия недействительна" }
         val view = party.view() ?: return JSONObject()
         val personal = party.privateView(session.playerId) ?: return JSONObject()
-        return JSONObject().put("roomId", roomId).put("gameId", view.gameId).put("round", view.round)
+        return JSONObject().put("privateSequence", ++privateSequence).put("roomId", roomId).put("gameId", view.gameId).put("round", view.round)
             .put("stage", view.stage.name).put("role", personal.role ?: JSONObject.NULL)
             .put("location", personal.location ?: JSONObject.NULL).put("ownChoice", personal.ownChoice ?: JSONObject.NULL)
             .put("selected", personal.selected ?: JSONObject.NULL).put("words", JSONArray(personal.words))
-            .put("pendingWords", JSONArray(personal.pendingWords.map { JSONObject().put("word", it.word).put("status", it.status) }))
+            .put("pendingWords", JSONArray(personal.pendingWords.map { JSONObject().put("word", it.word).put("status", it.status).put("known", it.known) }))
             .put("reviewWords", JSONArray(personal.reviewWords.map { JSONObject().put("word", it.word).put("status", it.status) }))
     }
 
@@ -212,7 +228,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "bid" -> party.bid(id, request.getString("gameId"), request.getInt("round"), request.getInt("amount"))
             "claim" -> party.claim(id, request.getString("gameId"), request.getInt("round"), request.getInt("cell"))
             "word" -> party.word(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
-            "reviewWord" -> party.reviewWord(id, request.getString("gameId"), request.getInt("round"), request.getString("word"), request.getBoolean("accepted"))
+            "confirmWords" -> {
+                val excluded = request.getJSONArray("excluded")
+                party.confirmWords(id, request.getString("gameId"), request.getInt("round"),
+                    (0 until excluded.length()).map { excluded.getString(it) })
+            }
             "doneWords" -> party.doneWords(id, request.getString("gameId"), request.getInt("round"))
             "color" -> party.color(id, request.getString("gameId"), request.getInt("round"), request.getString("choiceId"))
             "tap" -> party.tap(id, request.getString("gameId"), request.getInt("round"))

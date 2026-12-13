@@ -377,3 +377,9 @@ body:not(.tv-mode) .auction-accounts{grid-template-columns:minmax(0,1fr)}
 .word-review-actions{display:flex;gap:6px;flex:none}
 .word-review-actions .ui-button:first-child{color:var(--danger)}
 .word-review-actions .ui-button:last-child{color:var(--accent)}
+
+.word-review-row.excluded{background:#382c33;border-color:#805157;color:var(--danger)}
+.word-review-row.excluded strong{text-decoration:line-through}
+.word-review-row.excluded .ui-button{color:var(--accent)}
+.word-review-label{display:flex;flex-direction:column;gap:3px;min-width:0}
+.word-review-row:not(.excluded) .ui-button{color:var(--danger)}

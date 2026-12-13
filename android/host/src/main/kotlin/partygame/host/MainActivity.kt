@@ -24,6 +24,11 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
+import android.widget.ListView
+import android.text.TextWatcher
+import android.text.Editable
+import partygame.server.ReviewedWordStore
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -63,6 +68,7 @@ class MainActivity : Activity() {
     private var bound = false
     private var service: HostService? = null
     private var closingDialog: AlertDialog? = null
+    private var dictionaryDialog: AlertDialog? = null
     private var observed = false
     private var initialUpdateChecked = false
 
@@ -163,6 +169,8 @@ class MainActivity : Activity() {
             setLineSpacing(dp(2).toFloat(), 1f)
         }
         content.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(22) })
+        content.addView(actionButton("Словарь игры", false) { showDictionary() },
+            LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(10) })
         updates = actionButton("Проверить обновления", false) { updateManager.checkManually() }
         content.addView(updates, LinearLayout.LayoutParams(-1, dp(48)))
         return ScrollView(this).apply {
@@ -291,8 +299,12 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url
                     if (url.scheme == "partygame") {
-                        if (request.isForMainFrame && url.host == "close-room" &&
-                            view.url?.substringBefore('#') == roomUrl) confirmClose()
+                        if (request.isForMainFrame && view.url?.substringBefore('#') == roomUrl) {
+                            when (url.host) {
+                                "close-room" -> confirmClose()
+                                "dictionary" -> showDictionary()
+                            }
+                        }
                         return true
                     }
                     return url.scheme != "http" || url.host != address || url.port != 8080
@@ -302,6 +314,83 @@ class MainActivity : Activity() {
         web = view
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.loadUrl("$roomUrl#$playerId:$token")
+    }
+
+    private fun showDictionary() {
+        if (starting || dictionaryDialog?.isShowing == true) return
+        val store = ReviewedWordStore(java.io.File(filesDir, "reviewed-words.db"))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        val search = EditText(this).apply {
+            hint = "Поиск слова"
+            setSingleLine(true)
+            textSize = 16f
+            setTextColor(textColor)
+            setHintTextColor(mutedColor)
+            background = shape(backgroundColor, 12, strokeColor)
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        content.addView(search, LinearLayout.LayoutParams(-1, dp(48)))
+        val countLabel = label("", 13, mutedColor)
+        content.addView(countLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(6) })
+        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
+        val list = ListView(this).apply {
+            this.adapter = adapter
+            dividerHeight = dp(1)
+        }
+        content.addView(list, LinearLayout.LayoutParams(-1, dp(260)))
+        val navigation = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        var offset = 0
+        val pageSize = 50
+        lateinit var refresh: () -> Unit
+        val previous = actionButton("Назад", false) { offset = maxOf(0, offset - pageSize); refresh() }
+        val next = actionButton("Далее", false) { offset += pageSize; refresh() }
+        navigation.addView(previous, LinearLayout.LayoutParams(0, dp(44), 1f))
+        navigation.addView(next, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(8) })
+        content.addView(navigation, LinearLayout.LayoutParams(-1, -2))
+        content.addView(label("Нажмите на слово, чтобы удалить его из базы проверенных слов.", 13, mutedColor),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        refresh = {
+            try {
+                val query = search.text.toString()
+                val total = store.count(query)
+                if (offset >= total) offset = if (total == 0) 0 else ((total - 1) / pageSize) * pageSize
+                val words = store.search(query, offset, pageSize)
+                adapter.clear()
+                adapter.addAll(words)
+                adapter.notifyDataSetChanged()
+                countLabel.text = if (total == 0) "Слов не найдено" else "${offset + 1}–${offset + words.size} из $total"
+                previous.isEnabled = offset > 0
+                next.isEnabled = offset + words.size < total
+            } catch (error: Exception) {
+                countLabel.text = "Не удалось прочитать словарь"
+                previous.isEnabled = false
+                next.isEnabled = false
+            }
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { offset = 0; refresh() }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            val word = adapter.getItem(position) ?: return@setOnItemClickListener
+            AlertDialog.Builder(this).setTitle("Удалить слово?")
+                .setMessage("«$word» будет удалено из локальной базы проверенных слов.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Удалить") { _, _ ->
+                    try { store.delete(word); refresh() }
+                    catch (error: Exception) { countLabel.text = "Не удалось удалить слово" }
+                }.show()
+        }
+        dictionaryDialog = AlertDialog.Builder(this).setTitle("Словарь игры")
+            .setView(content).setPositiveButton("Закрыть", null).create().apply {
+                setOnDismissListener { store.close(); dictionaryDialog = null }
+                show()
+            }
+        refresh()
     }
 
     private fun confirmClose() {
@@ -353,6 +442,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        dictionaryDialog?.dismiss()
         closingDialog?.dismiss()
         updateManager.close()
         detachService()

@@ -88,7 +88,7 @@ export function useGame(role) {
     if (stopped || !result || !scope || result.roomId !== current?.roomId || result.gameId !== current.gameId ||
         result.round !== current.round || result.stage !== current.party?.stage) return
     const previous = personal.value
-    if (previous?.scope === scope && ((previous.words?.length || 0) > (result.words?.length || 0) || (previous.pendingWords?.length || 0) > (result.pendingWords?.length || 0) || (previous.reviewWords || []).filter(w=>w.status!=='pending').length > (result.reviewWords || []).filter(w=>w.status!=='pending').length)) return
+    if (previous?.scope === scope && Number.isFinite(previous.privateSequence) && Number.isFinite(result.privateSequence) && previous.privateSequence > result.privateSequence) return
     if (previous?.scope === scope && JSON.stringify(previous) === JSON.stringify({...result,scope})) return
     personal.value = { ...result, scope }
   }

@@ -32,6 +32,7 @@ function send(action,fields={}) {
   if(action==='join'){try{localStorage.setItem('party-player-name',name.value);localStorage.setItem('party-avatar',String(avatar.value))}catch{}}
   emit('command',action,fields)
 }
+function openDictionary(){location.href='partygame://dictionary'}
 function open(which){if(which==='music')volume.value=props.state.musicVolume;if(which==='wordSettings')wordSeconds.value=props.state.wordSeconds||45;modal.value=which}
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
@@ -61,6 +62,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
           <UiButton :icon="state.locked?'lock':'unlock'" :disabled="!ready" @click="send('lock',{locked:!state.locked})">{{state.locked?'Закрыто':'Открыто'}}</UiButton>
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
+          <UiButton v-if="administrator&&selectedGame.id==='WORD_DUEL'" icon="info" @click="openDictionary">Словарь</UiButton>
         </div>
         <div class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div>
       </template>

@@ -27,7 +27,14 @@ const ownTurn=computed(()=>participating.value&&props.state.party.turn===props.m
 const wordList=computed(()=>privateData.value?.words||[])
 const pendingWords=computed(()=>privateData.value?.pendingWords||[])
 const reviewWords=computed(()=>privateData.value?.reviewWords||[])
-const wordStatus={pending:'На проверке',accepted:'Подтверждено',rejected:'Отклонено',expired:'Не проверено'}
+const wordStatus={pending:'На проверке',accepted:'Подтверждено',rejected:'Исключено',expired:'Не проверено'}
+const excludedWords=ref([])
+function toggleExcluded(word){
+  if(!ready.value)return
+  excludedWords.value=excludedWords.value.includes(word)?excludedWords.value.filter(item=>item!==word):[...excludedWords.value,word]
+}
+watch([()=>props.state.gameId,()=>props.state.round],()=>{excludedWords.value=[]})
+const reviewPoints=computed(()=>reviewWords.value.filter(item=>item.status!=='rejected'&&!excludedWords.value.includes(item.word)).reduce((sum,item)=>sum+item.word.length*10,0))
 const wordPoints=computed(()=>wordList.value.reduce((sum,word)=>sum+word.length*10,0))
 const wordInput=ref(null)
 const lastSubmittedWord=ref('')
@@ -96,22 +103,21 @@ function vote(choice) {if(ready.value&&secretReady.value&&choice.id!==privateDat
           <p v-else class="muted text-sm">{{secretReady?'Пока нет принятых слов':'Загрузка слов…'}}</p>
           <div v-if="pendingWords.length" class="word-list"><span v-for="item in pendingWords.filter(w=>w.status!=='accepted')" :key="item.word" :class="'word-'+item.status">{{item.word}} <small>{{wordStatus[item.status]}}</small></span></div>
         </section>
-        <p v-if="stage==='WORDS'" class="question-feedback waiting">{{submitted?'Ответы приняты':'От 3 букв · неизвестные слова проверит соперник'}}</p>
+        <p v-if="stage==='WORDS'" class="question-feedback waiting">{{submitted?'Ответы приняты':'От 3 букв · после раунда соперник проверит список'}}</p>
         <section v-if="stage==='WORD_REVIEW'&&participating" class="word-review">
-          <h2>Слова соперника</h2>
+          <div class="panel-heading"><h2>Слова соперника</h2><strong>{{reviewPoints}} очков</strong></div>
           <p v-if="!secretReady" class="muted">Загрузка слов…</p>
-          <p v-else-if="!reviewWords.length" class="muted">Нет спорных слов. Ожидаем соперника.</p>
-          <article v-for="item in reviewWords" :key="item.word" class="word-review-row">
-            <strong>{{item.word}}</strong>
-            <div v-if="item.status==='pending'" class="word-review-actions">
-              <UiButton variant="icon" icon="close" :label="'Отклонить '+item.word" :disabled="!ready" @click="action('reviewWord',{word:item.word,accepted:false})"/>
-              <UiButton variant="icon" icon="check" :label="'Подтвердить '+item.word" :disabled="!ready" @click="action('reviewWord',{word:item.word,accepted:true})"/>
-            </div>
+          <p v-else-if="!reviewWords.length" class="muted">Соперник не ввёл слов.</p>
+          <p v-else class="muted text-sm">Исключите только неправильные слова. Остальные будут засчитаны.</p>
+          <article v-for="item in reviewWords" :key="item.word" class="word-review-row" :class="{excluded:item.status==='rejected'||excludedWords.includes(item.word)}">
+            <div class="word-review-label"><strong>{{item.word}}</strong><small v-if="item.known">Есть в словаре</small></div>
+            <UiButton v-if="!submitted" variant="icon" :icon="excludedWords.includes(item.word)?'check':'close'" :label="(excludedWords.includes(item.word)?'Вернуть ':'Исключить ')+item.word" :disabled="!ready" @click="toggleExcluded(item.word)"/>
             <small v-else>{{wordStatus[item.status]}}</small>
           </article>
-          <p class="muted text-sm">Подтвердите существующие слова. Непроверенные не засчитываются.</p>
+          <UiButton v-if="!submitted" variant="primary" icon="check" :disabled="!ready||!secretReady" @click="action('confirmWords',{excluded:excludedWords})">Подтвердить список</UiButton>
+          <p v-else class="question-feedback waiting">Список подтверждён. Ожидаем соперника.</p>
         </section>
-        <div v-else-if="stage==='WORD_REVIEW'" class="party-wait"><Icon name="users" size="48"/><p>Игроки проверяют спорные слова на смартфонах</p></div>
+        <div v-else-if="stage==='WORD_REVIEW'" class="party-wait"><Icon name="users" size="48"/><p>Игроки проверяют слова на смартфонах</p></div>
         <p v-if="stage==='REVEAL'" class="party-summary">{{state.party.summary}}</p>
       </template>
       <template v-else-if="mode==='COLOR_TRAP'">

@@ -36,10 +36,13 @@ data class PartyView(
     val colorWord: String? = null, val ink: String? = null, val letters: String? = null,
     val accounts: Map<String, AuctionAccount> = emptyMap(), val estimate: String? = null
 )
-data class WordReview(val word: String, val status: String)
+data class WordReview(val word: String, val status: String, val known: Boolean = false)
 data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList())
 
-class PartyMatch(private val clock: () -> Long, private val random: Random = Random.Default) {
+class PartyMatch(private val clock: () -> Long, private val random: Random = Random.Default,
+    private val isLearnedWord: (String) -> Boolean = { false },
+    private val rememberWords: (Set<String>) -> Unit = {}
+) {
     private var mode: PartyMode? = null
     private var gameId = ""
     private var round = 0
@@ -246,32 +249,47 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     private fun wordList(player: String): List<String> = entries[player]?.split("|")?.filter { it.isNotEmpty() }.orEmpty()
 
-    private fun pendingWords(player: String): List<String> = entries["pending:$player"]?.split("|")?.filter { it.isNotEmpty() }.orEmpty()
+    private fun submittedWords(player: String): List<String> =
+        (wordList(player) + entries["pending:$player"]?.split("|").orEmpty().filter { it.isNotEmpty() }).distinct()
+
     private fun reviewKey(owner: String, word: String) = "review:$owner:$word"
+
     private fun reviewStatus(owner: String, word: String): String =
-        votes[reviewKey(owner, word)] ?: if (stage in listOf(PartyStage.REVEAL, PartyStage.RESULTS)) "expired" else "pending"
+        votes[reviewKey(owner, word)] ?: if (stage in listOf(PartyStage.REVEAL, PartyStage.RESULTS)) "accepted" else "pending"
+
+    private fun knownWord(word: String): Boolean =
+        word in DuelContent.words[deck[round - 1]].second || isLearnedWord(word)
 
     private fun beginWordReview() {
         votes.clear()
-        if (players.keys.any { pendingWords(it).isNotEmpty() }) transition(PartyStage.WORD_REVIEW, 60_000)
+        if (players.keys.any { submittedWords(it).isNotEmpty() }) transition(PartyStage.WORD_REVIEW, 60_000)
         else revealWords()
     }
 
-    private fun reviewComplete(player: String): Boolean =
-        players.keys.filter { it != player }.all { owner ->
-            pendingWords(owner).all { reviewKey(owner, it) in votes }
-        }
+    private fun reviewComplete(player: String): Boolean = votes[player] == "confirmed"
 
-    fun reviewWord(player: String, match: String, currentRound: Int, word: String, accepted: Boolean) {
+    fun confirmWords(player: String, match: String, currentRound: Int, excluded: List<String>) {
         validate(player, match, currentRound)
         check(stage == PartyStage.WORD_REVIEW && mode == PartyMode.WORD_DUEL)
+        check(!reviewComplete(player)) { "Список уже подтверждён" }
         val owner = players.keys.single { it != player }
-        require(word in pendingWords(owner)) { "Слово недоступно для проверки" }
-        val key = reviewKey(owner, word)
-        check(key !in votes) { "Слово уже проверено" }
-        votes[key] = if (accepted) "accepted" else "rejected"
-        if (accepted) entries[owner] = (wordList(owner) + word).joinToString("|")
-        if (players.keys.all(::reviewComplete)) revealWords()
+        val words = submittedWords(owner)
+        require(excluded.size == excluded.distinct().size && excluded.all { it in words }) {
+            "В списке есть недоступные слова"
+        }
+        val rejected = excluded.toSet()
+        for (word in words) votes[reviewKey(owner, word)] = if (word in rejected) "rejected" else "accepted"
+        votes[player] = "confirmed"
+        if (players.keys.all(::reviewComplete)) {
+            val accepted = players.keys.flatMap { id ->
+                submittedWords(id).filter { reviewStatus(id, it) == "accepted" }
+            }.toSet()
+            val disputed = players.keys.flatMap { id ->
+                submittedWords(id).filter { reviewStatus(id, it) == "rejected" }
+            }.toSet()
+            rememberWords(accepted - disputed)
+            revealWords()
+        }
     }
 
     fun word(player: String, match: String, currentRound: Int, input: String) {
@@ -280,14 +298,12 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         val text = input.trim().lowercase(java.util.Locale.ROOT).replace('ё','е')
         val puzzle = DuelContent.words[deck[round - 1]]
         require(text.length in 3..puzzle.first.length && text.all { it in 'а'..'я' }) { "Введите слово из русских букв, не короче трёх символов" }
-        require(text !in wordList(player) && text !in pendingWords(player)) { "Вы уже ввели это слово" }
+        require(text !in submittedWords(player)) { "Вы уже ввели это слово" }
         val available = puzzle.first.lowercase(java.util.Locale.ROOT).replace('ё', 'е').groupingBy { it }.eachCount()
         require(text.groupingBy { it }.eachCount().all { (letter, count) -> count <= (available[letter] ?: 0) }) { "В исходном слове недостаточно таких букв" }
-        if (text in puzzle.second) entries[player] = (wordList(player) + text).joinToString("|")
-        else {
-            require(pendingWords(player).size < 30) { "Лимит спорных слов за раунд — 30" }
-            entries["pending:$player"] = (pendingWords(player) + text).joinToString("|")
-        }
+        require(submittedWords(player).size < 100) { "Лимит слов за раунд — 100" }
+        entries[player] = (submittedWords(player) + text).joinToString("|")
+        entries.remove("pending:$player")
     }
 
     fun doneWords(player: String, match: String, currentRound: Int) {
@@ -299,10 +315,10 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     private fun revealWords() {
         for (id in players.keys) {
-            val words = wordList(id)
+            val words = submittedWords(id).filter { reviewStatus(id, it) != "rejected" }
             award(id, words.sumOf { it.length * 10 }, "Слов: ${words.size}")
         }
-        choices = players.keys.map { id -> PartyChoice(id, "Слов: ${wordList(id).size}", id) }
+        choices = players.keys.map { id -> PartyChoice(id, "Слов: ${submittedWords(id).count { reviewStatus(id, it) != "rejected" }}", id) }
         summary = "10 очков за каждую букву принятого слова"
         transition(PartyStage.REVEAL)
     }
@@ -498,10 +514,10 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             if (player == spy) "spy" else "civilian"
         } else null
         return PartyPrivate(role, if (role == "civilian") PartyPrompts.locations[deck[round - 1]] else null,
-            choices.firstOrNull { it.owner == player }?.id, votes[player], if (mode == PartyMode.WORD_DUEL) wordList(player) else emptyList(),
-            if (mode == PartyMode.WORD_DUEL) pendingWords(player).map { WordReview(it, reviewStatus(player, it)) } else emptyList(),
+            choices.firstOrNull { it.owner == player }?.id, votes[player], if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) != "rejected" } else emptyList(),
+            if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) == "rejected" }.map { WordReview(it, "rejected") } else emptyList(),
             if (mode == PartyMode.WORD_DUEL && stage == PartyStage.WORD_REVIEW) players.keys.filter { it != player }
-                .flatMap { owner -> pendingWords(owner).map { WordReview(it, reviewStatus(owner, it)) } } else emptyList())
+                .flatMap { owner -> submittedWords(owner).map { WordReview(it, reviewStatus(owner, it), knownWord(it)) } } else emptyList())
     }
 
     fun checkpoint(): PartyCheckpoint? {
@@ -517,7 +533,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         entries = LinkedHashMap(saved.entries); votes = LinkedHashMap(saved.votes); taps = LinkedHashMap(saved.taps)
         choices = saved.choices; spy = saved.spy; results = LinkedHashMap(saved.results); summary = saved.summary
         deadline = clock() + saved.remaining
-        pausedAt = if (stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.CLAIM, PartyStage.COLOR)) clock() else null
+        pausedAt = if (stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.CLAIM, PartyStage.COLOR)) clock() else null
         // A restored reaction round restarts to avoid measuring downtime.
         if (stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL)) open()
     }
