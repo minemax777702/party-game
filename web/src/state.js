@@ -6,7 +6,7 @@ export function acceptState(current, incoming) {
 
 // The transport envelope and timer are not presentation state.
 export function mergePresentation(current, incoming) {
-  const { sequence, remaining, type, ...data } = incoming
+  const { sequence, remaining, type, serverNow, ...data } = incoming
   if (!current || current.roomId !== data.roomId) return data
   let changed = false
   const next = {}

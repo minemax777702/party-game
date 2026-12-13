@@ -133,6 +133,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 session.method == Method.GET && session.uri in listOf("/music/lobby.wav", "/music/question.wav", "/music/results.wav") ->
                     audioAsset(session.uri.removePrefix("/"))
                 session.method == Method.GET && session.uri == "/qr" -> qr()
+                session.method == Method.GET && session.uri == "/api/clock" ->
+                    json(JSONObject().put("serverNow", SystemClock.elapsedRealtime()).put("roomId", roomId))
                 session.method == Method.GET && session.uri == "/api/state" ->
                     synchronized(lock) { json(state()) }
                 session.method == Method.POST && session.uri == "/api/command" -> {
@@ -391,6 +393,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 .put("budgets", JSONObject(it.budgets)).put("colorWord", it.colorWord ?: JSONObject.NULL)
                 .put("ink", it.ink ?: JSONObject.NULL).put("letters", it.letters ?: JSONObject.NULL)
                 .put("accounts", accounts).put("estimate", it.estimate ?: JSONObject.NULL)
+                .put("signalAt", it.signalAt ?: JSONObject.NULL)
         }
         return JSONObject().put("testMode", bots.isNotEmpty()).put("botCount", bots.size).put("autoHost", autoHost).put("mode", selectedMode).put("wordSeconds", party.wordSeconds).put("games", games).put("party", partyData ?: JSONObject.NULL)
             .put("gameId", activeGameId).put("paused", extra?.paused ?: game.paused)
@@ -401,7 +404,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 .put("streakBonus", config.streakBonus).put("automatic", config.automatic))
             .put("categories", JSONObject(QuestionBank.categories)).put("counts", counts)
             .put("history", if (phase == "LOBBY") history else JSONArray())
-            .put("type", "state").put("roomId", roomId).put("sequence", ++sequence).put("phase", phase).put("round", extra?.round ?: game.round)
+            .put("serverNow", SystemClock.elapsedRealtime()).put("type", "state").put("roomId", roomId).put("sequence", ++sequence).put("phase", phase).put("round", extra?.round ?: game.round)
             .put("total", total).put("question", game.question ?: JSONObject.NULL)
             .put("options", JSONArray(game.options)).put("correct", game.correct ?: JSONObject.NULL)
             .put("remaining", extra?.remaining ?: game.remainingMillis).put("players", players).put("code", roomCode)

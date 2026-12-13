@@ -1,10 +1,12 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { acceptState, mergePresentation, remainingAt } from './state.js'
 import { privateKey } from './games.js'
+import { clockSample, bestClockSample, signalVisible } from './clockSync.js'
 
 export const gameClockKey = Symbol('gameClock')
 export const connectionKey = Symbol('connection')
 export const privateGameKey = Symbol('privateGame')
+export const reactionSignalKey = Symbol('reactionSignal')
 
 export function useGame(role) {
   const state = shallowRef(null)
@@ -12,6 +14,8 @@ export function useGame(role) {
   const personal = shallowRef(null)
   let privateReading = false, privatePoll
   const remaining = ref(0)
+  const reactionSignal = ref(false)
+  let offset = null, offsetRoom = null, syncRunning = false, syncTimer, signalTimer
   const online = ref(false)
   const error = ref('')
   const pending = ref(false)
@@ -41,6 +45,42 @@ export function useGame(role) {
 
   const me = computed(() => state.value?.players.find(player => player.id === session.value?.id))
 
+  function updateSignal() {
+    clearTimeout(signalTimer)
+    const snapshot = latest
+    const reaction = snapshot?.mode === 'REACTION' ? snapshot.party : null
+    const currentOffset = offsetRoom === snapshot?.roomId ? offset : null
+    const now = performance.now()
+    const visible = reaction ? signalVisible(reaction.stage,reaction.signalAt,currentOffset,now) : false
+    if(reactionSignal.value !== visible) reactionSignal.value = visible
+    if(reaction?.stage === 'WAIT' && !visible && Number.isFinite(reaction.signalAt) && Number.isFinite(currentOffset)) {
+      signalTimer = setTimeout(updateSignal, Math.max(1, reaction.signalAt-currentOffset-now))
+    }
+  }
+
+  async function synchronizeClock() {
+    if(stopped||syncRunning)return
+    syncRunning=true
+    const samples=[]
+    let room=null
+    try {
+      for(let index=0;index<4&&!stopped;index++){
+        const start=performance.now()
+        const response=await request('/api/clock')
+        const end=performance.now()
+        if(typeof response.roomId!=='string')break
+        if(room!==response.roomId){samples.length=0;room=response.roomId}
+        samples.push(clockSample(start,end,response.serverNow))
+      }
+      const best=bestClockSample(samples)
+      if(!stopped&&best&&(!latest||room===latest.roomId)){
+        offset=best.offset
+        offsetRoom=room
+        updateSignal()
+      }
+    } catch {} finally {syncRunning=false}
+  }
+
   function updateClock() {
     const value = Math.ceil(remainingAt(anchor, performance.now()) / 100) * 100
     if (remaining.value !== value) remaining.value = value
@@ -48,22 +88,25 @@ export function useGame(role) {
 
   function apply(value) {
     if (stopped || !acceptState(latest, value)) return
-    if (latest && latest.roomId !== value.roomId) epoch++
+    if (latest && latest.roomId !== value.roomId) { epoch++; offset=null; offsetRoom=null; synchronizeClock() }
     const now = performance.now()
     const sameRound = latest && latest.roomId === value.roomId && latest.gameId === value.gameId &&
       latest.phase === value.phase && latest.party?.stage === value.party?.stage && latest.round === value.round && latest.paused === value.paused
+    const latency = offsetRoom===value.roomId && Number.isFinite(offset) && Number.isFinite(value.serverNow) ? Math.max(0,now+offset-value.serverNow) : 0
     const reported = Math.max(0, Number(value.remaining) || 0)
     const running = !value.paused && (value.party ? value.party.timed : (value.phase === 'COUNTDOWN' || value.phase === 'QUESTION' || (value.phase === 'REVEAL' && value.settings?.automatic)))
     // Suppress tiny backwards timer jumps due to network latency.
     const predicted = remainingAt(anchor, now)
-    const corrected = sameRound && running && Math.abs(reported - predicted) < 350
-      ? Math.min(reported, predicted) : reported
+    const adjusted = running ? Math.max(0,reported-latency) : reported
+    const corrected = sameRound && running && Math.abs(adjusted - predicted) < 350
+      ? Math.min(adjusted, predicted) : adjusted
     anchor = { remaining: corrected, at: now, running }
     latest = value
     lastSnapshotAt = Date.now()
     online.value = true
     state.value = mergePresentation(state.value, value)
     updateClock()
+    updateSignal()
     if (session.value && !value.players.some(player => player.id === session.value.id)) save(null)
   }
 
@@ -160,6 +203,8 @@ export function useGame(role) {
 
   onMounted(() => {
     refresh()
+    synchronizeClock()
+    syncTimer=setInterval(synchronizeClock,15000)
     connect()
     clock = setInterval(updateClock, 100)
     watchdog = setInterval(() => {
@@ -175,6 +220,8 @@ export function useGame(role) {
   onUnmounted(() => {
     stopped = true
     clearTimeout(retry)
+    clearTimeout(signalTimer)
+    clearInterval(syncTimer)
     clearInterval(poll)
     clearInterval(heartbeat)
     clearInterval(privatePoll)
@@ -182,5 +229,5 @@ export function useGame(role) {
     clearInterval(watchdog)
     socket?.close()
   })
-  return { state, session, me, online, remaining, error, pending, command, personal }
+  return { state, session, me, online, remaining, error, pending, command, personal, reactionSignal }
 }

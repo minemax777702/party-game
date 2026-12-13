@@ -34,7 +34,8 @@ data class PartyView(
     val summary: String, val voteCounts: Map<String, Int>, val board: List<String?> = emptyList(),
     val turn: String? = null, val legalCells: List<Int> = emptyList(), val budgets: Map<String, Int> = emptyMap(),
     val colorWord: String? = null, val ink: String? = null, val letters: String? = null,
-    val accounts: Map<String, AuctionAccount> = emptyMap(), val estimate: String? = null
+    val accounts: Map<String, AuctionAccount> = emptyMap(), val estimate: String? = null,
+    val signalAt: Long? = null
 )
 data class WordReview(val word: String, val status: String, val known: Boolean = false)
 data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList())
@@ -127,7 +128,8 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         if (!active || pausedAt != null || clock() < deadline) return false
         when (stage) {
             PartyStage.WAIT -> {
-                transition(PartyStage.SIGNAL, 5000)
+                stage = PartyStage.SIGNAL
+                deadline += 5000
                 if (taps.size == players.size) revealReaction()
             }
             PartyStage.SIGNAL -> revealReaction()
@@ -504,6 +506,11 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             if (current == PartyMode.AUCTION && stage == PartyStage.BID) {
                 val lower = DuelContent.lots[deck[round - 1]].second / 50 * 50
                 "$lower–${lower + 49}"
+            } else null,
+            if (current == PartyMode.REACTION) when (stage) {
+                PartyStage.WAIT -> deadline
+                PartyStage.SIGNAL -> deadline - 5000
+                else -> null
             } else null)
     }
 

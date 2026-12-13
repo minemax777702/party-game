@@ -1,7 +1,7 @@
 <script setup>
 import { computed, inject, ref, watch } from 'vue'
 import { gameInfo, privateKey } from '../games.js'
-import { privateGameKey } from '../useGame.js'
+import { privateGameKey, reactionSignalKey } from '../useGame.js'
 import Icon from './Icon.vue'
 import UiButton from './UiButton.vue'
 import RoundTimer from './RoundTimer.vue'
@@ -10,6 +10,8 @@ import AuctionAccounts from './AuctionAccounts.vue'
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
 const personal=inject(privateGameKey)
+const synchronizedSignal=inject(reactionSignalKey,null)
+const signal=computed(()=>synchronizedSignal?synchronizedSignal.value:stage.value==='SIGNAL')
 const stage=computed(()=>props.state.party.stage)
 const mode=computed(()=>props.state.mode)
 const info=computed(()=>gameInfo(mode.value))
@@ -132,8 +134,8 @@ function vote(choice) {if(ready.value&&secretReady.value&&choice.id!==privateDat
       <p v-if="stage==='REVEAL'&&participating&&me.partyResult" class="question-feedback">{{me.partyResult.message}} · {{me.partyResult.points>0?'+':''}}{{me.partyResult.points}} очков</p>
     </template>
     <template v-else-if="mode==='REACTION'&&['WAIT','SIGNAL'].includes(stage)">
-      <button v-if="participating" type="button" class="reaction-pad" :class="{signal:stage==='SIGNAL',submitted}" :disabled="!ready" @click="action('tap')"><Icon :name="submitted?'check':'bolt'" size="56"/><strong>{{submitted?'Принято':stage==='SIGNAL'?'ЖМИ!':'Ждите'}}</strong><span>{{submitted?'Ожидаем результаты':stage==='SIGNAL'?'Нажмите сейчас':'Не нажимайте до сигнала'}}</span></button>
-      <div v-else class="reaction-pad" :class="{signal:stage==='SIGNAL'}"><Icon name="bolt" size="64"/><strong>{{stage==='SIGNAL'?'ЖМИ!':'Ждите сигнала'}}</strong><span>Нажимайте на смартфоне</span></div>
+      <button v-if="participating" type="button" class="reaction-pad" :class="{signal,submitted}" :disabled="!ready" @click="action('tap')"><Icon :name="submitted?'check':'bolt'" size="56"/><strong>{{submitted?'Принято':signal?'ЖМИ!':'Ждите'}}</strong><span>{{submitted?'Ожидаем результаты':signal?'Нажмите сейчас':'Не нажимайте до сигнала'}}</span></button>
+      <div v-else class="reaction-pad" :class="{signal}"><Icon name="bolt" size="64"/><strong>{{signal?'ЖМИ!':'Ждите сигнала'}}</strong><span>Нажимайте на смартфоне</span></div>
     </template>
     <template v-else>
       <h1 class="party-prompt">{{state.party.prompt}}</h1>

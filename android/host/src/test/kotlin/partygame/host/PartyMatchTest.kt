@@ -8,6 +8,20 @@ import kotlin.random.Random
 class PartyMatchTest {
     private val players = linkedMapOf("a" to "Анна", "b" to "Борис", "c" to "Саша", "d" to "Дима")
 
+    @Test fun reactionUsesScheduledSignalInsteadOfSchedulerArrival() {
+        var now = 0L
+        val match = PartyMatch({ now }, Random(7))
+        match.start(PartyMode.REACTION, players)
+        val signal = match.view()!!.signalAt!!
+        now = signal + 125
+        assertTrue(match.tick())
+        assertEquals(signal, match.view()!!.signalAt)
+        assertEquals(4875L, match.view()!!.remaining)
+        val id = match.view()!!.gameId
+        match.tap("a", id, 1)
+        assertEquals(125L, match.checkpoint()!!.taps["a"])
+    }
+
     @Test fun reactionRejectsDuplicateAndScoresFalseStart() {
         var now = 0L
         val match = PartyMatch({ now }, Random(7))
