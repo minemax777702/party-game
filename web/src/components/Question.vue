@@ -27,13 +27,13 @@ function choose(index) {
         class="answer" :class="{correct:revealing && state.correct===index, incorrect:revealing && result?.option===index && !result.correct, selected:!revealing && answered && selected===index, subdued:revealing && state.correct!==index && result?.option!==index}"
         :type="interactive?'button':undefined" :disabled="interactive && (answered || disabled || state.paused || revealing)" @click="choose(index)">
         <span class="letter">{{ letters[index] }}</span><span class="answer-text">{{option}}</span>
-        <span class="answer-marker"><Icon v-if="revealing && state.correct===index || !revealing && answered && selected===index" name="check" size="22"/><Icon v-else-if="revealing && result?.option===index" name="close" size="22"/></span>
+        <span class="answer-marker"><Icon v-if="revealing && state.correct===index" name="check" size="22"/><Icon v-else-if="revealing && result?.option===index" name="close" size="22"/><Icon v-else-if="!revealing && answered && selected===index" name="timer" size="22"/></span>
       </component>
     </div>
-    <div class="question-feedback" :class="{positive:revealing || answered}">
+    <div class="question-feedback" :class="{positive:revealing, waiting:!revealing && interactive && answered && !state.paused}">
       <template v-if="state.paused"><Icon name="pause"/><span>Игра на паузе</span></template>
       <template v-else-if="revealing"><Icon name="info"/><span>{{state.explanation || 'Правильный ответ отмечен'}}</span></template>
-      <template v-else-if="interactive && answered"><Icon name="check"/><span>Ответ принят. Ожидаем остальных.</span></template>
+      <template v-else-if="interactive && answered"><Icon name="timer"/><span>Ответ принят. Ожидаем результатов.</span></template>
       <template v-else><span>{{interactive?'Выберите один вариант':'Игроки отвечают на смартфонах'}}</span></template>
     </div>
   </section>
