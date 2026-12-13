@@ -19,3 +19,5 @@ Thumbs.db
 
 # Generated original music assets
 /web/public/music/
+
+/web/test-output/

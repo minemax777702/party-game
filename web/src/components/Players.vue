@@ -1,21 +1,28 @@
 <script setup>
 import { computed } from 'vue'
 import { rank } from '../state.js'
-const props = defineProps({ players: Array, phase: String, self: String, manage: Boolean })
+import Icon from './Icon.vue'
+import Avatar from './Avatar.vue'
+import UiButton from './UiButton.vue'
+const props = defineProps({ players: {type:Array,default:()=>[]}, phase: String, self: String, manage: Boolean })
 const emit = defineEmits(['kick'])
-const avatars = ['⭐','🐱','🐶','🦊','🐼','🐸','🦉','🐙']
-const ordered = computed(() => ['REVEAL', 'RESULTS'].includes(props.phase) ? rank(props.players) : props.players)
+const ranked = computed(() => ['REVEAL','RESULTS'].includes(props.phase))
+const ordered = computed(() => ranked.value ? rank(props.players) : props.players)
 </script>
 <template>
   <div class="players">
-    <article v-for="(player, index) in ordered" :key="player.id" class="player" :class="{ self: player.id === self }">
-      <span class="avatar" :data-color="index % 4">{{ avatars[player.avatar] || player.name.slice(0, 1).toUpperCase() }}</span>
-      <span class="identity"><strong>{{ player.name }} <svg v-if="player.host" class="crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Администратор"><path d="m2 8 5 4 5-7 5 7 5-4-3 12H5L2 8Z"/><path d="M5 16h14"/></svg></strong><small v-if="player.id === self || !player.connected">{{ !player.connected ? 'Нет связи' : 'Вы' }}</small></span>
-      <span v-if="phase === 'LOBBY'" class="presence" :class="{ offline: !player.connected }" :aria-label="player.connected ? 'В сети' : 'Нет связи'"></span>
-      <span v-else-if="phase === 'QUESTION'" class="answer-status" :class="{ done: player.answered }">{{ player.answered ? '✓' : '…' }}</span>
-      <strong v-else class="score">{{ player.score ?? 0 }}</strong>
-      <button v-if="manage && !player.host" type="button" class="p-2 text-muted" :aria-label="'Исключить ' + player.name" @click="emit('kick', player.id)">✕</button>
-      <small v-if="phase === 'RESULTS'" class="whitespace-nowrap">{{player.correctCount}} верно</small>
+    <article v-for="player in ordered" :key="player.id" class="player" :class="{ 'player-self': player.id === self }">
+      <span v-if="ranked" class="player-rank">{{ player.rank }}</span>
+      <Avatar :value="player.avatar" :name="player.name"/>
+      <div class="player-identity">
+        <div class="player-name"><span>{{ player.name }}</span><span v-if="player.host" class="crown" role="img" aria-label="Администратор" title="Администратор"><Icon name="crown" size="17"/></span></div>
+        <small v-if="!player.connected || player.id === self" class="player-subtitle">{{ !player.connected ? 'Нет связи' : 'Вы' }}</small>
+      </div>
+      <span v-if="phase === 'LOBBY' || phase === 'COUNTDOWN'" class="presence" :class="{offline:!player.connected}" :aria-label="player.connected?'В сети':'Нет связи'"></span>
+      <span v-else-if="phase === 'QUESTION'" class="answer-status" :class="{done:player.answered}" :aria-label="player.answered?'Ответил':'Ожидает'"><Icon :name="player.answered?'check':'timer'" size="19"/></span>
+      <div v-else class="player-points"><strong>{{ player.score ?? 0 }}</strong><small v-if="phase==='RESULTS'">{{player.correctCount}} верно</small></div>
+      <UiButton v-if="manage && !player.host" variant="icon" icon="close" :label="'Исключить '+player.name" @click="emit('kick',player.id)"/>
     </article>
+    <p v-if="!players.length" class="empty-state">Пока нет игроков</p>
   </div>
 </template>

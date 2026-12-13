@@ -20,11 +20,16 @@ class HostService : Service() {
     var failure: String? = null
         private set
     private var wakeLock: PowerManager.WakeLock? = null
+    private val listeners = linkedSetOf<() -> Unit>()
+
+    fun observe(listener: () -> Unit) { listeners.add(listener); listener() }
+    fun removeObserver(listener: () -> Unit) { listeners.remove(listener) }
+    private fun notifyState() { listeners.toList().forEach { it() } }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "stop") { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "stop") { closeRoom(); return START_NOT_STICKY }
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel("game", "Локальная игра", NotificationManager.IMPORTANCE_LOW)
@@ -37,6 +42,7 @@ class HostService : Service() {
         if (server == null) {
             val address = intent?.getStringExtra("address")
             if (address == null) { stopSelf(); return START_NOT_STICKY }
+            failure = null
             try {
                 server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history.json"), java.io.File(filesDir, "active-room.bin"), intent.getBooleanExtra("restore", false)).also { it.launch() }
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
@@ -49,11 +55,17 @@ class HostService : Service() {
                 stopSelf()
             }
         }
+        notifyState()
         return START_NOT_STICKY
     }
 
     fun closeRoom() {
         server?.discardRoom()
+        server?.shutdown()
+        server = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -61,6 +73,7 @@ class HostService : Service() {
         server?.shutdown()
         server = null
         wakeLock?.let { if (it.isHeld) it.release() }
+        listeners.clear()
         super.onDestroy()
     }
 }

@@ -1,23 +1,40 @@
 <script setup>
-import { computed } from 'vue'
-const props = defineProps({ state: Object, interactive: Boolean, answered: Boolean, disabled: Boolean })
+import { computed, ref, watch } from 'vue'
+import Icon from './Icon.vue'
+import RoundTimer from './RoundTimer.vue'
+const props = defineProps({ state:Object, interactive:Boolean, answered:Boolean, disabled:Boolean, result:Object })
 const emit = defineEmits(['answer'])
-const seconds = computed(() => Math.max(0, Math.ceil(props.state.remaining / 1000)))
-const letters = ['А', 'Б', 'В', 'Г']
+const selected = ref(null)
+const letters = ['А','Б','В','Г']
+const revealing = computed(() => props.state.phase==='REVEAL')
+watch([() => props.state.gameId,() => props.state.round], () => { selected.value = null })
+function choose(index) {
+  if (!props.interactive || props.answered || props.disabled || props.state.paused || revealing.value) return
+  selected.value = index
+  emit('answer',index)
+}
 </script>
 <template>
   <section class="panel question-panel">
-    <div class="split round-meta"><span class="eyebrow">Вопрос {{ state.round }} / {{ state.total }}</span><span v-if="state.phase === 'QUESTION'" class="timer" :class="{ urgent: seconds <= 5 }">{{ seconds }} с</span><span v-else class="tag">Ответы открыты</span></div>
-    <div v-if="state.phase === 'QUESTION'" class="progress"><div :style="{ width: Math.min(100, state.remaining / (state.settings.seconds * 10)) + '%' }"></div></div>
-    <p v-if="state.paused" class="notice">Игра на паузе</p>
-    <p v-if="state.category" class="eyebrow mt-4">{{ state.categories[state.category] }}</p>
-    <h1 class="question">{{ state.question }}</h1>
+    <div class="question-meta">
+      <div class="question-context"><span class="eyebrow">Вопрос {{ state.round }} / {{ state.total }}</span><span class="category">{{ state.categories[state.category] || 'Викторина' }}</span></div>
+      <RoundTimer v-if="!revealing || state.settings.automatic" :duration="revealing?7:state.settings.seconds" :paused="state.paused" :reveal="revealing"/>
+      <span v-else class="tag">Ответ открыт</span>
+    </div>
+    <h1 class="question-text">{{ state.question }}</h1>
     <div class="answers">
-      <component :is="interactive && state.phase === 'QUESTION' ? 'button' : 'div'" v-for="(option, index) in state.options" :key="index" class="answer" :class="{ correct: state.correct === index, subdued: state.phase === 'REVEAL' && state.correct !== index }" :disabled="answered || disabled || state.paused" @click="interactive && state.phase === 'QUESTION' && !answered && !disabled && !state.paused && emit('answer', index)">
-        <span class="letter">{{ letters[index] }}</span><span>{{ option }}</span><span v-if="state.correct === index" class="check">✓</span>
+      <component :is="interactive?'button':'div'" v-for="(option,index) in state.options" :key="index"
+        class="answer" :class="{correct:revealing && state.correct===index, incorrect:revealing && result?.option===index && !result.correct, selected:!revealing && answered && selected===index, subdued:revealing && state.correct!==index && result?.option!==index}"
+        :type="interactive?'button':undefined" :disabled="interactive && (answered || disabled || state.paused || revealing)" @click="choose(index)">
+        <span class="letter">{{ letters[index] }}</span><span class="answer-text">{{option}}</span>
+        <span class="answer-marker"><Icon v-if="revealing && state.correct===index || !revealing && answered && selected===index" name="check" size="22"/><Icon v-else-if="revealing && result?.option===index" name="close" size="22"/></span>
       </component>
     </div>
-    <p v-if="state.phase === 'REVEAL' && state.explanation" class="feedback">{{ state.explanation }}</p>
-    <p v-if="interactive && answered && state.phase === 'QUESTION'" class="feedback" role="status">Ответ принят. Ожидаем остальных игроков.</p>
+    <div class="question-feedback" :class="{positive:revealing || answered}">
+      <template v-if="state.paused"><Icon name="pause"/><span>Игра на паузе</span></template>
+      <template v-else-if="revealing"><Icon name="info"/><span>{{state.explanation || 'Правильный ответ отмечен'}}</span></template>
+      <template v-else-if="interactive && answered"><Icon name="check"/><span>Ответ принят. Ожидаем остальных.</span></template>
+      <template v-else><span>{{interactive?'Выберите один вариант':'Игроки отвечают на смартфонах'}}</span></template>
+    </div>
   </section>
 </template>

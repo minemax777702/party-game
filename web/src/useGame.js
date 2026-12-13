@@ -1,15 +1,31 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { acceptState } from './state.js'
+import { acceptState, mergePresentation, remainingAt } from './state.js'
+
+export const gameClockKey = Symbol('gameClock')
+export const connectionKey = Symbol('connection')
+
 export function useGame(role) {
-  const state = shallowRef(null), session = shallowRef(null)
-  const connection = ref('connecting'), error = ref(''), pending = ref(false)
+  const state = shallowRef(null)
+  const session = shallowRef(null)
+  const remaining = ref(0)
+  const online = ref(false)
+  const error = ref('')
+  const pending = ref(false)
   const key = 'party-session:' + role
-  let lastSnapshotAt = 0
-  let socket, retry, poll, heartbeat, stopped = false, reading = false, epoch = 0
+  let lastSnapshotAt = -Infinity
+  let latest = null
+  let anchor = { remaining: 0, at: 0, running: false }
+  let socket, retry, poll, heartbeat, clock, watchdog
+  let stopped = false, reading = false, epoch = 0, heartbeatPending = false
+
   function save(value) {
     session.value = value
-    try { if (value) localStorage.setItem(key, JSON.stringify(value)); else localStorage.removeItem(key) } catch {}
+    try {
+      if (value) localStorage.setItem(key, JSON.stringify(value))
+      else localStorage.removeItem(key)
+    } catch {}
   }
+
   if (role !== 'tv') {
     try { session.value = JSON.parse(localStorage.getItem(key) || 'null') } catch {}
     const parts = location.hash.slice(1).split(':')
@@ -18,26 +34,51 @@ export function useGame(role) {
       history.replaceState(null, '', location.pathname)
     }
   }
-  const me = computed(() => state.value?.players.find(p => p.id === session.value?.id))
-  function apply(value) {
-    if (!acceptState(state.value, value)) return
-    if (state.value && state.value.roomId !== value.roomId) epoch++
-    lastSnapshotAt = Date.now()
-    state.value = value
-    if (session.value && !value.players.some(p => p.id === session.value.id)) save(null)
+
+  const me = computed(() => state.value?.players.find(player => player.id === session.value?.id))
+
+  function updateClock() {
+    const value = Math.ceil(remainingAt(anchor, performance.now()) / 100) * 100
+    if (remaining.value !== value) remaining.value = value
   }
+
+  function apply(value) {
+    if (stopped || !acceptState(latest, value)) return
+    if (latest && latest.roomId !== value.roomId) epoch++
+    const now = performance.now()
+    const sameRound = latest && latest.roomId === value.roomId && latest.gameId === value.gameId &&
+      latest.phase === value.phase && latest.round === value.round && latest.paused === value.paused
+    const reported = Math.max(0, Number(value.remaining) || 0)
+    const running = !value.paused && (value.phase === 'COUNTDOWN' || value.phase === 'QUESTION' ||
+      (value.phase === 'REVEAL' && value.settings?.automatic))
+    // Suppress tiny backwards timer jumps due to network latency.
+    const predicted = remainingAt(anchor, now)
+    const corrected = sameRound && running && Math.abs(reported - predicted) < 350
+      ? Math.min(reported, predicted) : reported
+    anchor = { remaining: corrected, at: now, running }
+    latest = value
+    lastSnapshotAt = Date.now()
+    online.value = true
+    state.value = mergePresentation(state.value, value)
+    updateClock()
+    if (session.value && !value.players.some(player => player.id === session.value.id)) save(null)
+  }
+
   async function request(path, body) {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 5000)
+    const timeout = setTimeout(() => controller.abort(), 5000)
     try {
-      const response = await fetch(path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: controller.signal,
-        headers: body ? {'Content-Type': 'application/json; charset=utf-8'} : {},
-        body: body ? JSON.stringify(body) : undefined })
+      const response = await fetch(path, {
+        method: body ? 'POST' : 'GET', cache: 'no-store', signal: controller.signal,
+        headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
+        body: body ? JSON.stringify(body) : undefined
+      })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Ошибка сервера')
       return data
-    } finally { clearTimeout(timer) }
+    } finally { clearTimeout(timeout) }
   }
+
   async function refresh() {
     if (reading || stopped) return
     reading = true
@@ -45,38 +86,71 @@ export function useGame(role) {
     try {
       const value = await request('/api/state')
       if (generation === epoch) apply(value)
-      connection.value = socket?.readyState === 1 ? 'online' : 'fallback'
-    } catch { if (socket?.readyState !== 1) connection.value = 'offline' }
-    finally { reading = false }
+    } catch {} finally { reading = false }
   }
+
   async function command(action, fields = {}, silent = false) {
-    if (pending.value && !silent) return
-    if (!silent) pending.value = true
-    if (!silent) error.value = ''
+    if (stopped || (!silent && pending.value) || (silent && heartbeatPending)) return
+    if (silent) heartbeatPending = true
+    else { pending.value = true; error.value = '' }
+    const generation = epoch
+    const identity = session.value
     try {
-      const result = await request('/api/command', { ...fields, action, ...(session.value || {}) })
+      const result = await request('/api/command', { ...fields, action, ...(identity || {}) })
+      if (stopped || generation !== epoch) return
       if (action === 'join') save({ id: result.id, token: result.token })
       if (action === 'leave') save(null)
       if (result.state) apply(result.state)
       return result
-    } catch (failure) { if (!silent) error.value = failure.name === 'AbortError' ? 'Сервер не отвечает' : failure.message }
-    finally { if (!silent) pending.value = false }
+    } catch (failure) {
+      if (!silent && !stopped) error.value = failure.name === 'AbortError' ? 'Нет ответа от сервера' : failure.message
+    } finally {
+      if (silent) heartbeatPending = false
+      else pending.value = false
+    }
   }
+
   function connect() {
     if (stopped || !window.WebSocket) return
     try {
-      socket = new WebSocket('ws://' + location.hostname + ':8081')
-      socket.onopen = () => { connection.value = 'online'; if (session.value) command('reconnect', {}, true) }
-      socket.onmessage = event => { try { apply(JSON.parse(event.data)) } catch {} }
-      socket.onerror = () => socket.close()
-      socket.onclose = () => { if (!stopped) { connection.value = 'connecting'; refresh(); retry = setTimeout(connect, 2000) } }
+      const connection = new WebSocket('ws://' + location.hostname + ':8081')
+      socket = connection
+      connection.onopen = () => { if (!stopped && session.value) command('reconnect', {}, true) }
+      connection.onmessage = event => {
+        if (stopped || socket !== connection) return
+        try { apply(JSON.parse(event.data)) } catch {}
+      }
+      connection.onerror = () => connection.close()
+      connection.onclose = () => {
+        if (!stopped && socket === connection) {
+          refresh()
+          retry = setTimeout(connect, 2000)
+        }
+      }
     } catch { retry = setTimeout(connect, 2000) }
   }
+
   onMounted(() => {
-    refresh(); connect()
-    poll = setInterval(() => { if (socket?.readyState !== 1 || Date.now() - lastSnapshotAt > 4500) refresh() }, 1500)
+    refresh()
+    connect()
+    clock = setInterval(updateClock, 100)
+    watchdog = setInterval(() => {
+      // A short socket reconnect must not toggle the entire UI.
+      online.value = Date.now() - lastSnapshotAt < 6500
+    }, 500)
+    poll = setInterval(() => {
+      if (socket?.readyState !== 1 || Date.now() - lastSnapshotAt > 3000) refresh()
+    }, 1500)
     heartbeat = setInterval(() => { if (session.value) command('reconnect', {}, true) }, 8000)
   })
-  onUnmounted(() => { stopped = true; clearTimeout(retry); clearInterval(poll); clearInterval(heartbeat); socket?.close() })
-  return { state, session, me, connection, error, pending, command }
+  onUnmounted(() => {
+    stopped = true
+    clearTimeout(retry)
+    clearInterval(poll)
+    clearInterval(heartbeat)
+    clearInterval(clock)
+    clearInterval(watchdog)
+    socket?.close()
+  })
+  return { state, session, me, online, remaining, error, pending, command }
 }

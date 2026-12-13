@@ -1,17 +1,32 @@
 <script setup>
+import { computed } from 'vue'
 import Players from '../components/Players.vue'
 import Question from '../components/Question.vue'
 import RoomInfo from '../components/RoomInfo.vue'
 import Countdown from '../components/Countdown.vue'
 import Podium from '../components/Podium.vue'
-defineProps({ state: Object })
+import Icon from '../components/Icon.vue'
+const props=defineProps({state:Object})
+const lobby=computed(()=>props.state.phase==='LOBBY')
+const results=computed(()=>props.state.phase==='RESULTS')
+const players=computed(()=>lobby.value?props.state.players:props.state.players.filter(p=>p.participating))
+const connected=computed(()=>players.value.filter(p=>p.connected).length)
+const answered=computed(()=>players.value.filter(p=>p.answered).length)
 </script>
 <template>
-  <div v-if="state.phase === 'LOBBY'" class="tv-layout">
-    <section class="tv-welcome"><span class="eyebrow accent-text">Локальная викторина</span><h1>Собираемся<br>играть<span class="accent-text">.</span></h1><p class="lead">{{state.settings.rounds}} вопросов · {{state.settings.seconds}} секунд на ответ</p><RoomInfo :state="state" /></section>
-    <section class="panel tv-roster"><div class="split"><h2>Игроки</h2><span class="tag">{{ state.players.length }} / 8</span></div><Players :players="state.players" :phase="state.phase" /><p class="muted mt-4">{{state.locked?'Подключение закрыто':'Ожидание запуска игры'}}</p></section>
+  <div class="tv-layout" :class="{'tv-lobby':lobby,'tv-results':results}">
+    <section v-if="lobby" class="panel tv-welcome">
+      <div class="tv-welcome-heading"><span class="eyebrow accent-text">Викторина для компании</span><h1>Пора играть<span class="accent-text">.</span></h1><p>Подключитесь со смартфона и присоединяйтесь к комнате.</p></div>
+      <RoomInfo :state="state"/>
+      <div class="tv-game-meta"><span><Icon name="star" size="21"/>{{state.settings.rounds}} вопросов</span><span><Icon name="timer" size="21"/>{{state.settings.seconds}} с на ответ</span></div>
+    </section>
+    <Podium v-else-if="results" :players="players"/>
+    <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
+    <Question v-else :state="state"/>
+    <aside class="panel tv-roster">
+      <div class="panel-heading"><h2>{{results?'Результаты':state.phase==='REVEAL'?'Таблица лидеров':'Игроки'}}</h2><span class="tag">{{lobby?players.length+' / 8':players.length}}</span></div>
+      <Players :players="players" :phase="state.phase"/>
+      <div class="tv-roster-footer"><Icon :name="results?'trophy':state.phase==='QUESTION'?'check':state.locked?'lock':'users'" size="19"/><span>{{results?'Игра завершена':lobby?(state.locked?'Комната закрыта':connected+' в сети · ожидание старта'):state.phase==='QUESTION'?answered+' из '+players.length+' ответили':state.phase==='COUNTDOWN'?'Следующий раунд':'Очки начислены'}}</span></div>
+    </aside>
   </div>
-  <div v-else-if="state.phase === 'RESULTS'" class="tv-layout"><section class="tv-welcome"><span class="eyebrow accent-text">Финал игры</span><h1>Отличная<br>игра<span class="accent-text">!</span></h1><Podium :players="state.players" /></section><section class="panel"><h2>Результаты</h2><Players :players="state.players.filter(p=>p.participating)" :phase="state.phase" /></section></div>
-  <div v-else-if="state.phase === 'COUNTDOWN'" class="tv-layout playing"><Countdown :state="state"/><section class="panel"><h2>Игроки</h2><Players :players="state.players.filter(p=>p.participating)" :phase="state.phase"/></section></div>
-  <div v-else class="tv-layout playing"><Question :state="state" /><section class="panel tv-roster"><h2>{{ state.phase === 'REVEAL' ? 'Счёт' : 'Ответили' }}</h2><Players :players="state.players.filter(p=>p.participating)" :phase="state.phase" /></section></div>
 </template>
