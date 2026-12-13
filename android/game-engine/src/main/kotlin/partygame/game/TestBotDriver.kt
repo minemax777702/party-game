@@ -108,10 +108,10 @@ class TestBotDriver(
                 party.bid(player, match, round, bid)
             }
             PartyStage.WORDS -> {
-                val private = requireNotNull(party.privateView(player))
+                val personal = requireNotNull(party.privateView(player))
                 val goal = wordGoals.getOrPut(player) { random.nextInt(3, 8) }
                 val dictionary = DuelContent.words.first { it.first == view.letters }.second
-                val word = if (private.words.size < goal) dictionary.filter { it !in private.words && it.length in 3..8 }.randomOrNull(random) else null
+                val word = if (personal.words.size < goal) dictionary.filter { it !in personal.words && it.length in 3..8 }.randomOrNull(random) else null
                 if (word == null) party.doneWords(player, match, round)
                 else party.word(player, match, round, word)
             }
