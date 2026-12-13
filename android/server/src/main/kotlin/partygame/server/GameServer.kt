@@ -20,9 +20,15 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.security.SecureRandom
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class GameServer(private val assets: AssetManager, val address: String) : NanoHTTPD(address, 8080) {
     private val lock = Any()
+    private val roomId = UUID.randomUUID().toString()
+    private var sequence = 0L
+    private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val lobby = Lobby("Хост")
     private val quiz = Quiz(sampleQuestions(), SystemClock::elapsedRealtime)
     private val sessions = mutableMapOf(lobby.hostSession.playerId to lobby.hostSession)
@@ -33,7 +39,7 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
             val origin = handshake.getFieldValue("Origin")
             if (origin != "http://$address:8080") connection.close(1008, "Invalid origin")
-            else connection.send("refresh")
+            else synchronized(lock) { connection.send(state().toString()) }
         }
         override fun onClose(connection: WebSocket, code: Int, reason: String, remote: Boolean) = Unit
         override fun onMessage(connection: WebSocket, message: String) = Unit
@@ -43,10 +49,14 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
 
     fun launch() {
         start(SOCKET_READ_TIMEOUT, false)
-        try { push.start() } catch (error: Exception) { stop(); throw error }
+        try {
+            push.start()
+            scheduler.scheduleAtFixedRate({ runCatching { publish() } }, 0, 1, TimeUnit.SECONDS)
+        } catch (error: Exception) { shutdown(); throw error }
     }
 
     fun shutdown() {
+        scheduler.shutdownNow()
         stop()
         runCatching { push.stop(1000) }
     }
@@ -54,12 +64,10 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
     override fun serve(session: IHTTPSession): Response {
         return try {
             when {
-                session.method == Method.GET && session.uri in listOf("/", "/tv", "/play") ->
+                session.method == Method.GET && session.uri in listOf("/", "/tv", "/play", "/host") ->
                     asset("index.html", "text/html; charset=utf-8")
-                session.method == Method.GET && session.uri == "/app.js" ->
-                    asset("app.js", "application/javascript; charset=utf-8")
-                session.method == Method.GET && session.uri == "/style.css" ->
-                    asset("style.css", "text/css; charset=utf-8")
+                session.method == Method.GET && session.uri.matches(Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")) ->
+                    asset(session.uri.removePrefix("/"), if (session.uri.endsWith(".js")) "application/javascript; charset=utf-8" else "text/css; charset=utf-8")
                 session.method == Method.GET && session.uri == "/qr" -> qr()
                 session.method == Method.GET && session.uri == "/api/state" ->
                     synchronized(lock) { json(state()) }
@@ -69,8 +77,13 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
                     val length = session.headers["content-length"]?.toIntOrNull() ?: -1
                     require(length in 1..8192) { "Недопустимый запрос" }
                     val request = JSONObject(readUtf8Body(session.inputStream, length))
-                    val result = synchronized(lock) { command(request) }
-                    runCatching { push.broadcast("refresh") }
+                    val result = synchronized(lock) {
+                        val response = command(request)
+                        val snapshot = state()
+                        response.put("state", snapshot)
+                        runCatching { push.broadcast(snapshot.toString()) }
+                        response
+                    }
                     json(result)
                 }
                 else -> json(JSONObject().put("error", "Страница не найдена"), Response.Status.NOT_FOUND)
@@ -128,6 +141,10 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
         }
     }
 
+    private fun publish() = synchronized(lock) {
+        if (push.connections.isNotEmpty()) push.broadcast(state().toString())
+    }
+
     private fun state(): JSONObject {
         expireDisconnected()
         val game = quiz.view()
@@ -137,7 +154,7 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
                 .put("host", player.isHost).put("connected", player.connected).put("score", if (game.phase == QuizPhase.QUESTION) JSONObject.NULL else game.scores[player.id] ?: 0)
                 .put("answered", player.id in game.answered))
         }
-        return JSONObject().put("phase", game.phase.name).put("round", game.round)
+        return JSONObject().put("type", "state").put("roomId", roomId).put("sequence", ++sequence).put("phase", game.phase.name).put("round", game.round)
             .put("total", game.total).put("question", game.question ?: JSONObject.NULL)
             .put("options", JSONArray(game.options)).put("correct", game.correct ?: JSONObject.NULL)
             .put("remaining", game.remainingMillis).put("players", players).put("code", roomCode)
@@ -161,7 +178,9 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
     }
 
     private fun json(body: JSONObject, status: Response.Status = Response.Status.OK): Response =
-        newFixedLengthResponse(status, "application/json; charset=utf-8", body.toString()).apply {
+        body.toString().toByteArray(Charsets.UTF_8).let { bytes ->
+        newFixedLengthResponse(status, "application/json; charset=utf-8", ByteArrayInputStream(bytes), bytes.size.toLong())
+        }.apply {
             addHeader("Cache-Control", "no-store")
             addHeader("X-Content-Type-Options", "nosniff")
         }

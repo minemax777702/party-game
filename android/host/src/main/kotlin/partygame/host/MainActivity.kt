@@ -39,11 +39,12 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff11131b.toInt())
             val space = (16 * resources.displayMetrics.density).toInt()
             setPadding(space, space, space, space)
         }
-        info = TextView(this).apply { textSize = 17f; text = "Party Game\nПодключите телефон и телевизор к одной сети Wi-Fi." }
-        start = Button(this).apply { text = "Создать игру"; setOnClickListener { startGame() } }
+        info = TextView(this).apply { textSize = 17f; setTextColor(0xffe6e9f4.toInt()); text = "Party Game\nПодключите телефон и телевизор к одной сети Wi-Fi." }
+        start = Button(this).apply { text = "Создать игру"; isAllCaps = false; setTextColor(0xff11131b.toInt()); backgroundTintList = android.content.res.ColorStateList.valueOf(0xffb7f36a.toInt()); setOnClickListener { startGame() } }
         root.addView(info)
         root.addView(start)
         setContentView(root)
@@ -92,7 +93,7 @@ class MainActivity : Activity() {
                         request.url.host != server.address || request.url.port != 8080
                 }
                 val session = server.hostSession
-                loadUrl("http://${server.address}:8080/play#${session.playerId}:${session.token}")
+                loadUrl("http://${server.address}:8080/host#${session.playerId}:${session.token}")
             }
             root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
