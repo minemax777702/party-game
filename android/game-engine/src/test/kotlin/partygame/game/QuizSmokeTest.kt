@@ -1,25 +1,36 @@
 package partygame.game
 
+import kotlin.random.Random
+
 fun main() {
+    val bank = QuestionBank.all()
+    check(bank.size >= 500)
+    check(bank.all { it.options.size == 4 && it.options.distinct().size == 4 })
     var now = 0L
-    val game = Quiz(sampleQuestions().take(2), { now }, 1000)
-    check(runCatching { game.start(setOf("a")) }.isFailure)
+    val game = Quiz(bank, { now }, 1000, Random(42))
+    game.configure(GameSettings(rounds = 2, automatic = false))
     game.start(setOf("a", "b"))
-    check(game.view().correct == null)
-    game.answer("a", 1, 1)
-    check(runCatching { game.answer("a", 1, 1) }.isFailure)
-    check(game.view().phase == QuizPhase.QUESTION)
-    game.answer("b", 1, 0)
-    check(game.view().phase == QuizPhase.REVEAL)
-    check(game.view().scores == mapOf("a" to 100, "b" to 0))
+    check(game.view().phase == QuizPhase.COUNTDOWN)
+    now = 3000
+    val first = game.view()
+    check(first.phase == QuizPhase.QUESTION && first.correct == null && first.results.isEmpty())
+    game.pause()
+    now += 5000
+    check(game.view().remainingMillis == 1000L)
+    game.resume()
+    val correct = bank.first { it.text == first.question }.let { first.options.indexOf(it.options[it.correct]) }
+    check(runCatching { game.answer("a", 1, correct, "old-game") }.isFailure)
+    game.answer("a", 1, correct, first.gameId)
+    check(runCatching { game.answer("a", 1, correct, first.gameId) }.isFailure)
+    game.answer("b", 1, (correct + 1) % 4, first.gameId)
+    check(game.view().phase == QuizPhase.REVEAL && game.view().scores["a"] == 200)
     game.next()
-    check(runCatching { game.answer("a", 1, 2) }.isFailure)
-    now = 1000
+    now += 3000
+    check(game.view().phase == QuizPhase.QUESTION)
+    now += 1000
     check(game.view().phase == QuizPhase.REVEAL)
-    check(runCatching { game.answer("a", 2, 2) }.isFailure)
     game.next()
     check(game.view().phase == QuizPhase.RESULTS)
     game.reset()
     check(game.view().phase == QuizPhase.LOBBY)
-    println("Quiz smoke test passed")
 }

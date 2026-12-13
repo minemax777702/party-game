@@ -93,3 +93,14 @@ p{line-height:1.5}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}
 }
 
+
+.setting{@apply block text-sm text-muted;}
+.setting select,.setting input[type=range]{@apply mt-2 block w-full rounded-xl border border-stroke bg-[#11131b] p-3 text-white;}
+.avatar-choice{@apply rounded-xl border border-stroke bg-panel p-3 text-2xl;}
+.avatar-choice.selected{@apply border-accent;}
+.podium-card{@apply flex min-h-28 flex-col items-center justify-end gap-2 rounded-xl border border-stroke bg-[#232838] p-3 text-center;}
+.podium-card.winner{@apply min-h-40 border-accent text-accent;}
+.countdown-number{@apply mt-5 text-8xl font-black tabular-nums text-accent;}
+.answer.correct{animation:correct-pulse .5s ease-out;}
+@keyframes correct-pulse{0%{transform:scale(.97)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.answer.correct{animation:none}}

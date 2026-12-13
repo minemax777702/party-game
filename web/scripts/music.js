@@ -45,6 +45,8 @@ export function renderTheme(theme) {
     samples[i] *= gain
     samples[samples.length - 1 - i] *= gain
   }
+  samples[0] = 0
+  samples[samples.length - 1] = 0
   return samples
 }
 

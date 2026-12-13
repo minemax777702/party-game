@@ -4,13 +4,14 @@ export function useGame(role) {
   const state = shallowRef(null), session = shallowRef(null)
   const connection = ref('connecting'), error = ref(''), pending = ref(false)
   const key = 'party-session:' + role
+  let lastSnapshotAt = 0
   let socket, retry, poll, heartbeat, stopped = false, reading = false, epoch = 0
   function save(value) {
     session.value = value
-    try { if (value) sessionStorage.setItem(key, JSON.stringify(value)); else sessionStorage.removeItem(key) } catch {}
+    try { if (value) localStorage.setItem(key, JSON.stringify(value)); else localStorage.removeItem(key) } catch {}
   }
   if (role !== 'tv') {
-    try { session.value = JSON.parse(sessionStorage.getItem(key) || 'null') } catch {}
+    try { session.value = JSON.parse(localStorage.getItem(key) || 'null') } catch {}
     const parts = location.hash.slice(1).split(':')
     if (role === 'host' && parts.length === 2) {
       save({ id: parts[0], token: parts[1] })
@@ -21,6 +22,7 @@ export function useGame(role) {
   function apply(value) {
     if (!acceptState(state.value, value)) return
     if (state.value && state.value.roomId !== value.roomId) epoch++
+    lastSnapshotAt = Date.now()
     state.value = value
     if (session.value && !value.players.some(p => p.id === session.value.id)) save(null)
   }
@@ -48,8 +50,8 @@ export function useGame(role) {
     finally { reading = false }
   }
   async function command(action, fields = {}, silent = false) {
-    if (pending.value) return
-    pending.value = true
+    if (pending.value && !silent) return
+    if (!silent) pending.value = true
     if (!silent) error.value = ''
     try {
       const result = await request('/api/command', { ...fields, action, ...(session.value || {}) })
@@ -58,7 +60,7 @@ export function useGame(role) {
       if (result.state) apply(result.state)
       return result
     } catch (failure) { if (!silent) error.value = failure.name === 'AbortError' ? 'Сервер не отвечает' : failure.message }
-    finally { pending.value = false }
+    finally { if (!silent) pending.value = false }
   }
   function connect() {
     if (stopped || !window.WebSocket) return
@@ -72,7 +74,7 @@ export function useGame(role) {
   }
   onMounted(() => {
     refresh(); connect()
-    poll = setInterval(() => { if (socket?.readyState !== 1) refresh() }, 1500)
+    poll = setInterval(() => { if (socket?.readyState !== 1 || Date.now() - lastSnapshotAt > 4500) refresh() }, 1500)
     heartbeat = setInterval(() => { if (session.value) command('reconnect', {}, true) }, 8000)
   })
   onUnmounted(() => { stopped = true; clearTimeout(retry); clearInterval(poll); clearInterval(heartbeat); socket?.close() })

@@ -1,102 +1,154 @@
 package partygame.game
 
-data class Question(val text: String, val options: List<String>, val correct: Int)
-enum class QuizPhase { LOBBY, QUESTION, REVEAL, RESULTS }
-data class QuizView(
-    val phase: QuizPhase,
-    val round: Int,
-    val total: Int,
-    val question: String?,
-    val options: List<String>,
-    val correct: Int?,
-    val remainingMillis: Long,
-    val scores: Map<String, Int>,
-    val answered: Set<String>
-)
+import java.util.UUID
+import kotlin.random.Random
 
-class Quiz(
-    private val questions: List<Question>,
-    private val clock: () -> Long,
-    private val roundMillis: Long = 20_000
-) {
+data class Question(val text: String, val options: List<String>, val correct: Int,
+    val category: String = "general", val difficulty: String = "easy", val explanation: String = "")
+data class GameSettings(val rounds: Int = 10, val seconds: Int = 20, val category: String = "all",
+    val difficulty: String = "mixed", val speedBonus: Boolean = true, val streakBonus: Boolean = true,
+    val automatic: Boolean = true)
+enum class QuizPhase { LOBBY, COUNTDOWN, QUESTION, REVEAL, RESULTS }
+data class PlayerResult(val option: Int, val correct: Boolean, val points: Int, val millis: Long)
+data class PlayerStats(val score: Int = 0, val correct: Int = 0, val streak: Int = 0, val bestStreak: Int = 0, val fastest: Long? = null)
+data class QuizView(val phase: QuizPhase, val round: Int, val total: Int, val question: String?,
+    val options: List<String>, val correct: Int?, val remainingMillis: Long, val scores: Map<String, Int>,
+    val answered: Set<String>, val gameId: String, val paused: Boolean, val category: String?,
+    val explanation: String?, val results: Map<String, PlayerResult>, val stats: Map<String, PlayerStats>,
+    val settings: GameSettings)
+
+class Quiz(private val questions: List<Question>, private val clock: () -> Long,
+    private val roundMillis: Long? = null, private val random: Random = Random.Default) {
     private var phase = QuizPhase.LOBBY
     private var index = -1
     private var deadline = 0L
-    private val scores = linkedMapOf<String, Int>()
-    private val answers = linkedMapOf<String, Int>()
+    private var pausedAt: Long? = null
+    private var selected = emptyList<Question>()
+    private val stats = linkedMapOf<String, PlayerStats>()
+    private val answers = linkedMapOf<String, PlayerResult>()
+    private var gameId = UUID.randomUUID().toString()
+    private var settings = GameSettings(rounds = minOf(10, questions.size))
+    private var previousQuestions = emptySet<String>()
+    private val duration get() = roundMillis ?: settings.seconds * 1000L
 
     init {
-        require(questions.isNotEmpty() && roundMillis > 0)
-        require(questions.all { it.options.size == 4 && it.correct in it.options.indices })
+        require(questions.isNotEmpty())
+        require(questions.all { it.options.size == 4 && it.options.distinct().size == 4 && it.correct in it.options.indices })
     }
 
+    fun available(config: GameSettings = settings): Int = pool(config).size
+    private fun pool(config: GameSettings) = questions.filter {
+        (config.category == "all" || it.category == config.category) &&
+            (config.difficulty == "mixed" || it.difficulty == config.difficulty)
+    }
+    fun configure(config: GameSettings) {
+        check(phase == QuizPhase.LOBBY)
+        require(config.rounds in 1..30 && config.seconds in 10..60)
+        require(config.difficulty in listOf("mixed", "easy", "medium", "hard"))
+        require(available(config) >= config.rounds) { "Недостаточно вопросов для выбранных настроек" }
+        settings = config
+    }
     fun start(players: Set<String>) {
-        check(phase == QuizPhase.LOBBY || phase == QuizPhase.RESULTS)
+        check(phase == QuizPhase.LOBBY)
         require(players.size >= 2)
-        scores.clear()
-        players.forEach { scores[it] = 0 }
+        val pool = pool(settings)
+        require(pool.size >= settings.rounds)
+        val fresh = pool.filterNot { it.text in previousQuestions }.shuffled(random)
+        val repeated = pool.filter { it.text in previousQuestions }.shuffled(random)
+        selected = (fresh + repeated).take(settings.rounds).map { q ->
+            val order = q.options.indices.shuffled(random)
+            q.copy(options = order.map(q.options::get), correct = order.indexOf(q.correct))
+        }
+        previousQuestions = selected.map { it.text }.toSet()
+        gameId = UUID.randomUUID().toString()
+        stats.clear()
+        players.forEach { stats[it] = PlayerStats() }
         index = 0
-        open()
+        countdown()
     }
-
-    fun answer(player: String, round: Int, option: Int) {
+    fun answer(player: String, round: Int, option: Int, match: String) {
         tick()
-        check(phase == QuizPhase.QUESTION && round == index + 1) { "Раунд уже завершён" }
-        require(player in scores && option in 0..3) { "Недопустимый ответ" }
+        check(match == gameId && phase == QuizPhase.QUESTION && round == index + 1 && pausedAt == null) { "Раунд уже завершён или приостановлен" }
+        require(player in stats && option in 0..3) { "Недопустимый ответ" }
         check(player !in answers) { "Ответ уже принят" }
-        answers[player] = option
-        if (option == questions[index].correct) scores[player] = scores.getValue(player) + 100
-        if (answers.size == scores.size) phase = QuizPhase.REVEAL
+        val remaining = (deadline - clock()).coerceIn(0, duration)
+        val elapsed = duration - remaining
+        val correct = selected[index].correct == option
+        val old = stats.getValue(player)
+        val streak = if (correct) old.streak + 1 else 0
+        val speed = if (settings.speedBonus) (100L * remaining / duration).toInt() else 0
+        val bonus = if (settings.streakBonus) (streak - 1).coerceIn(0, 5) * 20 else 0
+        val points = if (correct) 100 + speed + bonus else 0
+        answers[player] = PlayerResult(option, correct, points, elapsed)
+        stats[player] = old.copy(score = old.score + points, correct = old.correct + if (correct) 1 else 0,
+            streak = streak, bestStreak = maxOf(old.bestStreak, streak),
+            fastest = if (correct) minOf(old.fastest ?: elapsed, elapsed) else old.fastest)
+        if (answers.size == stats.size) reveal()
     }
-
+    fun pause() {
+        tick()
+        check(phase in listOf(QuizPhase.COUNTDOWN, QuizPhase.QUESTION, QuizPhase.REVEAL) && pausedAt == null)
+        pausedAt = clock()
+    }
+    fun resume() {
+        val at = pausedAt ?: error("Игра не на паузе")
+        deadline += (clock() - at).coerceAtLeast(0)
+        pausedAt = null
+    }
+    fun skip() {
+        tick()
+        check(phase == QuizPhase.QUESTION)
+        pausedAt = null
+        reveal()
+    }
     fun next() {
         tick()
-        check(phase == QuizPhase.REVEAL) { "Дождитесь окончания раунда" }
-        if (index + 1 == questions.size) phase = QuizPhase.RESULTS
-        else { index++; open() }
+        check(phase == QuizPhase.REVEAL && pausedAt == null) { "Дождитесь окончания раунда" }
+        advance()
     }
-
     fun reset() {
         phase = QuizPhase.LOBBY
         index = -1
+        pausedAt = null
         answers.clear()
-        scores.clear()
+        stats.clear()
+        selected = emptyList()
     }
-
     fun view(): QuizView {
         tick()
-        val question = questions.getOrNull(index)
+        val q = selected.getOrNull(index)
         val visible = phase == QuizPhase.QUESTION || phase == QuizPhase.REVEAL
-        return QuizView(
-            phase, index + 1, questions.size,
-            question?.text?.takeIf { visible },
-            if (visible) question?.options.orEmpty() else emptyList(),
-            question?.correct?.takeIf { phase == QuizPhase.REVEAL },
-            if (phase == QuizPhase.QUESTION) (deadline - clock()).coerceAtLeast(0) else 0,
-            scores.toMap(), answers.keys.toSet()
-        )
+        val reveal = phase == QuizPhase.REVEAL
+        return QuizView(phase, index + 1, if (phase == QuizPhase.LOBBY) settings.rounds else selected.size,
+            q?.text?.takeIf { visible }, if (visible) q?.options.orEmpty() else emptyList(),
+            q?.correct?.takeIf { reveal },
+            if (phase in listOf(QuizPhase.COUNTDOWN, QuizPhase.QUESTION) || reveal && settings.automatic)
+                (deadline - (pausedAt ?: clock())).coerceAtLeast(0) else 0,
+            stats.mapValues { it.value.score }, answers.keys.toSet(), gameId, pausedAt != null,
+            q?.category?.takeIf { visible }, q?.explanation?.takeIf { reveal },
+            if (reveal) answers.toMap() else emptyMap(), stats.toMap(), settings)
     }
-
-    private fun open() {
+    private fun countdown() {
         answers.clear()
-        deadline = clock() + roundMillis
-        phase = QuizPhase.QUESTION
+        deadline = clock() + 3000
+        phase = QuizPhase.COUNTDOWN
     }
-
+    private fun reveal() {
+        for ((id, stat) in stats.toMap()) if (id !in answers) stats[id] = stat.copy(streak = 0)
+        phase = QuizPhase.REVEAL
+        deadline = clock() + 7000
+    }
+    private fun advance() {
+        if (index + 1 == selected.size) phase = QuizPhase.RESULTS
+        else { index++; countdown() }
+    }
     private fun tick() {
-        if (phase == QuizPhase.QUESTION && clock() >= deadline) phase = QuizPhase.REVEAL
+        if (pausedAt != null || clock() < deadline) return
+        when (phase) {
+            QuizPhase.COUNTDOWN -> { phase = QuizPhase.QUESTION; deadline = clock() + duration }
+            QuizPhase.QUESTION -> reveal()
+            QuizPhase.REVEAL -> if (settings.automatic) advance()
+            else -> Unit
+        }
     }
 }
-
-fun sampleQuestions() = listOf(
-    Question("Какая планета самая большая в Солнечной системе?", listOf("Марс", "Юпитер", "Сатурн", "Нептун"), 1),
-    Question("Сколько сторон у шестиугольника?", listOf("Пять", "Семь", "Шесть", "Восемь"), 2),
-    Question("Какой океан самый большой?", listOf("Тихий", "Атлантический", "Индийский", "Северный Ледовитый"), 0),
-    Question("Какой химический символ у золота?", listOf("Ag", "Fe", "Cu", "Au"), 3),
-    Question("Какой прибор измеряет атмосферное давление?", listOf("Термометр", "Барометр", "Амперметр", "Спидометр"), 1),
-    Question("Как называется столица Японии?", listOf("Киото", "Осака", "Токио", "Сеул"), 2),
-    Question("Сколько минут в двух часах?", listOf("120", "100", "90", "180"), 0),
-    Question("Какое животное является млекопитающим?", listOf("Крокодил", "Акула", "Черепаха", "Дельфин"), 3),
-    Question("Какой язык используют для разметки веб-страниц?", listOf("SQL", "HTML", "Kotlin", "Python"), 1),
-    Question("Какой газ растения поглощают при фотосинтезе?", listOf("Кислород", "Гелий", "Углекислый газ", "Водород"), 2)
-)

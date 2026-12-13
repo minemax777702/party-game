@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-const props = defineProps({ phase: String })
+const props = defineProps({ phase: String, remoteEnabled: Boolean, remoteVolume: Number })
 const enabled = ref(false)
 const playing = ref(false)
 const blocked = ref(false)
@@ -13,7 +13,7 @@ function remember() {
   try { localStorage.setItem('party-tv-music', JSON.stringify({ enabled: enabled.value, volume: volume.value })) } catch {}
 }
 async function play() {
-  if (!audio || !enabled.value) return
+  if (!audio || !enabled.value || !props.remoteEnabled) return
   const current = ++attempt
   try {
     await audio.play()
@@ -43,7 +43,9 @@ watch(track, value => {
   audio.src = '/music/' + value + '.wav'
   if (enabled.value) play()
 })
-watch(volume, value => { if (audio) audio.volume = value; remember() })
+watch(volume, value => { if (audio) audio.volume = value * ((props.remoteVolume ?? 100) / 100); remember() })
+watch(() => props.remoteEnabled, allowed => { if (!audio) return; if (!allowed) { ++attempt; audio.pause(); playing.value=false } else if (enabled.value) play() })
+watch(() => props.remoteVolume, value => { if (audio) audio.volume = volume.value * ((value ?? 100) / 100) })
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem('party-tv-music') || '{}')
@@ -53,7 +55,7 @@ onMounted(() => {
   audio = new Audio('/music/' + track.value + '.wav')
   audio.loop = true
   audio.preload = 'none'
-  audio.volume = volume.value
+  audio.volume = volume.value * ((props.remoteVolume ?? 100) / 100)
   audio.addEventListener('pause', () => { playing.value = false })
   audio.addEventListener('playing', () => { playing.value = true; blocked.value = false })
   audio.addEventListener('error', () => { playing.value = false; if (enabled.value) blocked.value = true })
@@ -63,7 +65,7 @@ onUnmounted(() => { ++attempt; if (audio) { audio.pause(); audio.removeAttribute
 </script>
 <template>
   <div class="relative flex items-center gap-2">
-    <button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-stroke bg-panel px-3 py-2 text-sm font-semibold text-[#f5f5f7]" :aria-label="playing ? 'Выключить музыку' : 'Включить музыку'" :aria-pressed="playing" @click="toggle">
+    <button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-stroke bg-panel px-3 py-2 text-sm font-semibold text-[#f5f5f7]" :aria-label="playing ? 'Выключить музыку' : 'Включить музыку'" :aria-pressed="playing" :disabled="!remoteEnabled" @click="toggle">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3Z"/><template v-if="playing"><path d="M15 9a4 4 0 0 1 0 6M18 5a9 9 0 0 1 0 14"/></template><template v-else><path d="m16 9 5 6m0-6-5 6"/></template></svg>
       <span>{{ playing ? 'Музыка' : 'Включить музыку' }}</span>
     </button>

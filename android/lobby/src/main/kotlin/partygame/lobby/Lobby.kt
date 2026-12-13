@@ -5,7 +5,7 @@ import java.util.UUID
 
 enum class LobbyPhase { WAITING, PLAYING }
 
-data class Player(val id: String, val name: String, val isHost: Boolean, val connected: Boolean)
+data class Player(val id: String, val name: String, val isHost: Boolean, val connected: Boolean, val avatar: Int = 0)
 data class LobbySnapshot(val phase: LobbyPhase, val players: List<Player>, val revision: Long)
 data class PlayerSession(val playerId: String, val token: String)
 
@@ -16,6 +16,8 @@ class Lobby(hostName: String, private val capacity: Int = 8) {
     private val members = linkedMapOf<String, Member>()
     private var phase = LobbyPhase.WAITING
     private var revision = 0L
+    var locked = false
+        private set
 
     val hostSession: PlayerSession
 
@@ -25,14 +27,14 @@ class Lobby(hostName: String, private val capacity: Int = 8) {
     }
 
     @Synchronized
-    fun join(name: String): PlayerSession {
-        check(phase == LobbyPhase.WAITING) { "Game already started" }
+    fun join(name: String, avatar: Int = 0): PlayerSession {
+        check(phase == LobbyPhase.WAITING && !locked) { "Подключение закрыто" }
         check(members.size < capacity) { "Lobby is full" }
         val normalized = validateName(name)
         require(members.values.none { it.player.name.equals(normalized, ignoreCase = true) }) {
             "Name already taken"
         }
-        return addMember(normalized, false)
+        return addMember(normalized, false, avatar)
     }
 
     @Synchronized
@@ -85,6 +87,21 @@ class Lobby(hostName: String, private val capacity: Int = 8) {
     }
 
     @Synchronized
+    fun setLocked(session: PlayerSession, value: Boolean) {
+        check(authenticate(session).player.isHost)
+        locked = value
+        revision++
+    }
+
+    @Synchronized
+    fun kick(session: PlayerSession, id: String) {
+        check(authenticate(session).player.isHost && phase == LobbyPhase.WAITING)
+        check(id != hostSession.playerId)
+        members.remove(id)
+        revision++
+    }
+
+    @Synchronized
     fun snapshot(): LobbySnapshot = LobbySnapshot(phase, members.values.map { it.player }, revision)
 
     private fun authenticate(session: PlayerSession): Member {
@@ -93,10 +110,10 @@ class Lobby(hostName: String, private val capacity: Int = 8) {
         return member
     }
 
-    private fun addMember(name: String, isHost: Boolean): PlayerSession {
+    private fun addMember(name: String, isHost: Boolean, avatar: Int = 0): PlayerSession {
         val id = UUID.randomUUID().toString()
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        members[id] = Member(Player(id, name, isHost, true), token)
+        members[id] = Member(Player(id, name, isHost, true, avatar.coerceIn(0, 7)), token)
         revision++
         return PlayerSession(id, token)
     }
