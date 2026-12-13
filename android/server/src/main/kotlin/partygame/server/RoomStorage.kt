@@ -17,17 +17,21 @@ internal data class StoredRoom(val base: RoomCheckpoint, val mode: String, val p
 
 internal data class StoredRoomV2(val base: RoomCheckpoint, val mode: String, val party: PartyCheckpoint?, val wordSeconds: Int) : Serializable
 
+internal data class StoredRoomV3(val base: RoomCheckpoint, val mode: String, val party: PartyCheckpoint?,
+    val wordSeconds: Int, val bots: Set<String>, val autoHost: Boolean) : Serializable
+
 internal object RoomStorage {
-    fun read(file: File): StoredRoomV2? = runCatching {
+    fun read(file: File): StoredRoomV3? = runCatching {
         when (val value = ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() }) {
-            is StoredRoomV2 -> value
-            is StoredRoom -> StoredRoomV2(value.base, value.mode, value.party, 45)
-            is RoomCheckpoint -> StoredRoomV2(value, "QUIZ", null, 45)
+            is StoredRoomV3 -> value
+            is StoredRoomV2 -> StoredRoomV3(value.base, value.mode, value.party, value.wordSeconds, emptySet(), false)
+            is StoredRoom -> StoredRoomV3(value.base, value.mode, value.party, 45, emptySet(), false)
+            is RoomCheckpoint -> StoredRoomV3(value, "QUIZ", null, 45, emptySet(), false)
             else -> error("Unknown checkpoint")
         }
     }.getOrNull()
 
-    fun write(file: File, checkpoint: StoredRoomV2) {
+    fun write(file: File, checkpoint: StoredRoomV3) {
         val buffer = ByteArrayOutputStream()
         ObjectOutputStream(buffer).use { it.writeObject(checkpoint) }
         val atomic = AtomicFile(file)

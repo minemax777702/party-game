@@ -10,7 +10,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = providers.environmentVariable("PARTY_VERSION_CODE").orNull?.toInt() ?: 4
-        versionName = "0.6.3"
+        versionName = "0.6.4"
     }
     val signingPath = providers.environmentVariable("PARTY_SIGNING_FILE").orNull
     if (signingPath != null) {

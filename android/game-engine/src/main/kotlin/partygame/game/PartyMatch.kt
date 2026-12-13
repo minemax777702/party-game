@@ -450,7 +450,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.WRITE, PartyStage.DISCUSS -> beginVote()
             PartyStage.VOTE -> revealVote()
             PartyStage.BID -> revealAuction()
-            PartyStage.WORDS -> revealWords()
+            PartyStage.WORDS -> beginWordReview()
             else -> error("Пропуск недоступен")
         }
     }
