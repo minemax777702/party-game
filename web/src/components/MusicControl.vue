@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-const props = defineProps({ phase: String, remoteEnabled: Boolean, remoteVolume: Number })
+const props = defineProps({ phase: String, remaining: Number, paused: Boolean, remoteEnabled: Boolean, remoteVolume: Number })
 const enabled = ref(false)
 const playing = ref(false)
 const blocked = ref(false)
@@ -8,6 +8,8 @@ const volume = ref(.35)
 const expanded = ref(false)
 let audio
 let attempt = 0
+let effectsContext
+let lastTick = -1
 const track = computed(() => props.phase === 'QUESTION' ? 'question' : props.phase === 'RESULTS' ? 'results' : 'lobby')
 function remember() {
   try { localStorage.setItem('party-tv-music', JSON.stringify({ enabled: enabled.value, volume: volume.value })) } catch {}
@@ -22,7 +24,29 @@ async function play() {
     if (current === attempt) { playing.value = false; blocked.value = true }
   }
 }
+function unlockEffects() {
+  const AudioContext = window.AudioContext || window.webkitAudioContext
+  if (!AudioContext) return
+  try { if (!effectsContext) effectsContext = new AudioContext(); effectsContext.resume().catch(()=>{}) } catch {}
+}
+function effect(notes) {
+  if (!enabled.value || !props.remoteEnabled || !effectsContext || effectsContext.state !== "running") return
+  const start = effectsContext.currentTime
+  notes.forEach((note,index) => {
+    const tone = effectsContext.createOscillator(), gain = effectsContext.createGain()
+    const at = start + index * .12
+    tone.frequency.value = note
+    gain.gain.setValueAtTime(0,at)
+    gain.gain.linearRampToValueAtTime(.08 * volume.value * (props.remoteVolume ?? 100) / 100,at+.015)
+    gain.gain.exponentialRampToValueAtTime(.0001,at+.15)
+    tone.connect(gain); gain.connect(effectsContext.destination)
+    tone.start(at); tone.stop(at+.16)
+  })
+}
+watch(() => props.phase, (phase, previous) => { lastTick=-1; if(previous && phase==="REVEAL") effect([523,659,784]); if(previous && phase==="RESULTS") effect([523,659,784,1047]) })
+watch(() => props.remaining, remaining => { const second=Math.ceil((remaining||0)/1000); if(!props.paused && (props.phase==="COUNTDOWN" || props.phase==="QUESTION" && second<=5) && second>0 && second!==lastTick) {lastTick=second;effect([props.phase==="COUNTDOWN"?660:440])} })
 function toggle() {
+  unlockEffects()
   if (!audio) return
   if (enabled.value && playing.value) {
     enabled.value = false
@@ -61,7 +85,7 @@ onMounted(() => {
   audio.addEventListener('error', () => { playing.value = false; if (enabled.value) blocked.value = true })
   if (enabled.value) play()
 })
-onUnmounted(() => { ++attempt; if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null } })
+onUnmounted(() => { effectsContext?.close(); ++attempt; if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null } })
 </script>
 <template>
   <div class="relative flex items-center gap-2">

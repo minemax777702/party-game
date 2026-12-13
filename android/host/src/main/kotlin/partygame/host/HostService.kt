@@ -38,7 +38,7 @@ class HostService : Service() {
             val address = intent?.getStringExtra("address")
             if (address == null) { stopSelf(); return START_NOT_STICKY }
             try {
-                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history.json")).also { it.launch() }
+                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history.json"), java.io.File(filesDir, "active-room.bin"), intent.getBooleanExtra("restore", false)).also { it.launch() }
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
                 failure = null
             } catch (error: Exception) {
@@ -50,6 +50,11 @@ class HostService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    fun closeRoom() {
+        server?.discardRoom()
+        stopSelf()
     }
 
     override fun onDestroy() {

@@ -4,18 +4,24 @@ import java.util.UUID
 import kotlin.random.Random
 
 data class Question(val text: String, val options: List<String>, val correct: Int,
-    val category: String = "general", val difficulty: String = "easy", val explanation: String = "")
+    val category: String = "general", val difficulty: String = "easy", val explanation: String = "") : java.io.Serializable
 data class GameSettings(val rounds: Int = 10, val seconds: Int = 20, val category: String = "all",
     val difficulty: String = "mixed", val speedBonus: Boolean = true, val streakBonus: Boolean = true,
-    val automatic: Boolean = true)
+    val automatic: Boolean = true) : java.io.Serializable
 enum class QuizPhase { LOBBY, COUNTDOWN, QUESTION, REVEAL, RESULTS }
-data class PlayerResult(val option: Int, val correct: Boolean, val points: Int, val millis: Long)
-data class PlayerStats(val score: Int = 0, val correct: Int = 0, val streak: Int = 0, val bestStreak: Int = 0, val fastest: Long? = null)
+data class PlayerResult(val option: Int, val correct: Boolean, val points: Int, val millis: Long) : java.io.Serializable
+data class PlayerStats(val score: Int = 0, val correct: Int = 0, val streak: Int = 0, val bestStreak: Int = 0, val fastest: Long? = null) : java.io.Serializable
 data class QuizView(val phase: QuizPhase, val round: Int, val total: Int, val question: String?,
     val options: List<String>, val correct: Int?, val remainingMillis: Long, val scores: Map<String, Int>,
     val answered: Set<String>, val gameId: String, val paused: Boolean, val category: String?,
     val explanation: String?, val results: Map<String, PlayerResult>, val stats: Map<String, PlayerStats>,
     val settings: GameSettings)
+
+data class QuizCheckpoint(
+    val phase: QuizPhase, val index: Int, val remaining: Long, val selected: List<Question>,
+    val stats: Map<String, PlayerStats>, val answers: Map<String, PlayerResult>,
+    val gameId: String, val settings: GameSettings, val previousQuestions: Set<String>
+) : java.io.Serializable
 
 class Quiz(private val questions: List<Question>, private val clock: () -> Long,
     private val roundMillis: Long? = null, private val random: Random = Random.Default) {
@@ -34,6 +40,26 @@ class Quiz(private val questions: List<Question>, private val clock: () -> Long,
     init {
         require(questions.isNotEmpty())
         require(questions.all { it.options.size == 4 && it.options.distinct().size == 4 && it.correct in it.options.indices })
+    }
+
+    fun checkpoint(): QuizCheckpoint = QuizCheckpoint(phase, index, (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
+        selected.toList(), stats.toMap(), answers.toMap(), gameId, settings, previousQuestions.toSet())
+
+    fun restore(saved: QuizCheckpoint) {
+        require(saved.index in -1 until saved.selected.size)
+        require(saved.settings.seconds in 10..60 && saved.settings.rounds in 1..30)
+        phase = saved.phase
+        index = saved.index
+        selected = saved.selected
+        stats.clear()
+        stats.putAll(saved.stats)
+        answers.clear()
+        answers.putAll(saved.answers)
+        gameId = saved.gameId
+        settings = saved.settings
+        previousQuestions = saved.previousQuestions
+        deadline = clock() + saved.remaining.coerceAtLeast(0)
+        pausedAt = if (phase in listOf(QuizPhase.COUNTDOWN, QuizPhase.QUESTION, QuizPhase.REVEAL)) clock() else null
     }
 
     fun available(config: GameSettings = settings): Int = pool(config).size

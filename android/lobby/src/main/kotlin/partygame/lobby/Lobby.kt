@@ -5,11 +5,14 @@ import java.util.UUID
 
 enum class LobbyPhase { WAITING, PLAYING }
 
-data class Player(val id: String, val name: String, val isHost: Boolean, val connected: Boolean, val avatar: Int = 0)
+data class Player(val id: String, val name: String, val isHost: Boolean, val connected: Boolean, val avatar: Int = 0) : java.io.Serializable
 data class LobbySnapshot(val phase: LobbyPhase, val players: List<Player>, val revision: Long)
-data class PlayerSession(val playerId: String, val token: String)
+data class PlayerSession(val playerId: String, val token: String) : java.io.Serializable
 
-class Lobby(hostName: String, private val capacity: Int = 8) {
+data class LobbyMemberCheckpoint(val player: Player, val session: PlayerSession) : java.io.Serializable
+data class LobbyCheckpoint(val phase: LobbyPhase, val locked: Boolean, val members: List<LobbyMemberCheckpoint>) : java.io.Serializable
+
+class Lobby(hostName: String, private val capacity: Int = 8, saved: LobbyCheckpoint? = null) {
     private data class Member(var player: Player, val token: String)
 
     private val random = SecureRandom()
@@ -23,7 +26,18 @@ class Lobby(hostName: String, private val capacity: Int = 8) {
 
     init {
         require(capacity in 2..32)
-        hostSession = addMember(validateName(hostName), true)
+        if (saved == null) {
+            hostSession = addMember(validateName(hostName), true)
+        } else {
+            require(saved.members.size in 1..capacity && saved.members.count { it.player.isHost } == 1)
+            saved.members.forEach { entry ->
+                require(entry.player.id == entry.session.playerId)
+                members[entry.player.id] = Member(entry.player.copy(connected = entry.player.isHost), entry.session.token)
+            }
+            hostSession = saved.members.single { it.player.isHost }.session
+            phase = saved.phase
+            locked = saved.locked
+        }
     }
 
     @Synchronized
@@ -85,6 +99,9 @@ class Lobby(hostName: String, private val capacity: Int = 8) {
         revision++
         return snapshot()
     }
+
+    @Synchronized
+    fun checkpoint(): LobbyCheckpoint = LobbyCheckpoint(phase, locked, members.values.map { LobbyMemberCheckpoint(it.player, PlayerSession(it.player.id, it.token)) })
 
     @Synchronized
     fun setLocked(session: PlayerSession, value: Boolean) {

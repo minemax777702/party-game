@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var start: Button
     private lateinit var name: EditText
     private lateinit var updates: Button
+    private lateinit var restoreRoom: Button
     private lateinit var updateManager: UpdateManager
     private val handler = Handler(Looper.getMainLooper())
     private var starting = false
@@ -84,6 +85,9 @@ class MainActivity : Activity() {
             setOnClickListener { updateManager.checkManually() }
         }
         root.addView(updates)
+        restoreRoom = Button(this).apply { text = "Восстановить комнату"; isAllCaps = false; setOnClickListener { startGame(true) } }
+        root.addView(restoreRoom)
+        restoreRoom.visibility = if (java.io.File(filesDir, "active-room.bin").exists()) View.VISIBLE else View.GONE
         setContentView(root)
         bindHost()
         handler.post(update)
@@ -94,14 +98,14 @@ class MainActivity : Activity() {
         if (!bound) bound = bindService(Intent(this, HostService::class.java), connection, Context.BIND_AUTO_CREATE)
     }
 
-    private fun startGame() {
+    private fun startGame(restore: Boolean = false) {
         if (starting) return
         val playerName = name.text.toString().trim()
-        if (playerName.isEmpty() || playerName.any { it.isISOControl() }) { name.error = "Введите имя"; return }
+        if (!restore && (playerName.isEmpty() || playerName.any { it.isISOControl() })) { name.error = "Введите имя"; return }
         getPreferences(MODE_PRIVATE).edit().putString("playerName", playerName).apply()
         val address = localAddress()
         if (address == null) { info.text = "Локальная сеть не найдена. Подключитесь к Wi-Fi или включите точку доступа."; return }
-        val intent = Intent(this, HostService::class.java).putExtra("address", address).putExtra("name", playerName)
+        val intent = Intent(this, HostService::class.java).putExtra("address", address).putExtra("name", playerName).putExtra("restore", restore)
         starting = true
         start.isEnabled = false
         info.text = "Создание комнаты…"
@@ -115,6 +119,7 @@ class MainActivity : Activity() {
         if (server == null) {
             if (starting) return
             updates.visibility = View.VISIBLE
+            restoreRoom.visibility = if (java.io.File(filesDir, "active-room.bin").exists()) View.VISIBLE else View.GONE
             name.visibility = View.VISIBLE
             start.isEnabled = true
             web?.let { root.removeView(it); it.destroy() }
@@ -125,11 +130,13 @@ class MainActivity : Activity() {
             return
         }
         updates.visibility = View.GONE
+        restoreRoom.visibility = View.GONE
         name.visibility = View.GONE
         start.isEnabled = true
         info.text = "Party Game"
         start.text = "Закрыть лобби"
         start.setOnClickListener {
+            service?.closeRoom()
             if (bound) { unbindService(connection); bound = false }
             stopService(Intent(this, HostService::class.java))
             service = null

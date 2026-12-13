@@ -26,21 +26,24 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class GameServer(private val assets: AssetManager, val address: String, administratorName: String, private val historyFile: File) : NanoHTTPD(address, 8080) {
+class GameServer(private val assets: AssetManager, val address: String, administratorName: String, private val historyFile: File, private val checkpointFile: File, restore: Boolean = false) : NanoHTTPD(address, 8080) {
     private val lock = Any()
     private val roomId = UUID.randomUUID().toString()
     private var sequence = 0L
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
-    private val lobby = Lobby(administratorName)
+    private val saved = if (restore) RoomStorage.read(checkpointFile) ?: error("Не удалось восстановить комнату") else null
+    private val lobby = Lobby(administratorName, saved = saved?.lobby)
     private val bank = QuestionBank.all()
-    private val quiz = Quiz(bank, SystemClock::elapsedRealtime)
-    private var musicEnabled = true
-    private var musicVolume = 35
-    private var recordedGame = ""
+    private val quiz = Quiz(bank, SystemClock::elapsedRealtime).apply { saved?.quiz?.let(::restore) }
+    private var musicEnabled = saved?.musicEnabled ?: true
+    private var musicVolume = saved?.musicVolume ?: 35
+    private var recordedGame = saved?.recordedGame.orEmpty()
     private val history = runCatching { JSONArray(historyFile.readText()) }.getOrElse { JSONArray() }
-    private val sessions = mutableMapOf(lobby.hostSession.playerId to lobby.hostSession)
+    private val sessions = lobby.checkpoint().members.associate { it.player.id to it.session }.toMutableMap()
     private val lastSeen = mutableMapOf<String, Long>()
-    val roomCode = (1000 + SecureRandom().nextInt(9000)).toString()
+    val roomCode = saved?.roomCode ?: (1000 + SecureRandom().nextInt(9000)).toString()
+    private var lastSave = 0L
+    private var persistenceEnabled = true
     val hostSession = lobby.hostSession
     private val push = object : WebSocketServer(InetSocketAddress(address, 8081)) {
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
@@ -58,8 +61,18 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         start(SOCKET_READ_TIMEOUT, false)
         try {
             push.start()
+            saveRoom(true)
             scheduler.scheduleAtFixedRate({ runCatching { publish() } }, 0, 1, TimeUnit.SECONDS)
         } catch (error: Exception) { shutdown(); throw error }
+    }
+
+    fun discardRoom() = synchronized(lock) { persistenceEnabled = false; RoomStorage.delete(checkpointFile) }
+
+    private fun saveRoom(force: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (!persistenceEnabled || !force && now - lastSave < 3000) return
+        RoomStorage.write(checkpointFile, RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame))
+        lastSave = now
     }
 
     fun shutdown() {
@@ -89,6 +102,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     val result = synchronized(lock) {
                         val response = command(request)
                         val snapshot = state()
+                        if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
                         response.put("state", snapshot)
                         runCatching { push.broadcast(snapshot.toString()) }
                         response
@@ -174,6 +188,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
 
     private fun publish() = synchronized(lock) {
         val snapshot = state()
+        runCatching { saveRoom(false) }
         if (push.connections.isNotEmpty()) push.broadcast(snapshot.toString())
     }
 
