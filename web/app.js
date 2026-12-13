@@ -3,9 +3,9 @@
     var app = document.getElementById("app"), status = document.getElementById("status");
     var tv = location.pathname === "/tv" || location.pathname === "/";
     if (tv) document.body.className = "tv";
-    var session = null, state = null, pending = false, rendering = "", socket;
+    var session = null, state = null, pending = false, rendering = "", socket, refreshing = false, refreshAgain = false, generation = 0;
     function store(value) {
-        session = value;
+        session = value; generation++;
         try { if (value) sessionStorage.setItem("party-session", JSON.stringify(value)); else sessionStorage.removeItem("party-session"); } catch (ignored) {}
     }
     if (!tv) {
@@ -51,7 +51,12 @@
         parent.appendChild(node);
     }
     function refresh() {
+        if (refreshing) { refreshAgain = true; return; }
+        refreshing = true;
+        var requestedGeneration = generation;
         request("GET","/api/state",null,function (error,result) {
+            refreshing = false;
+            if (refreshAgain || requestedGeneration !== generation) { refreshAgain = false; refresh(); if (requestedGeneration !== generation) return; }
             if (error) { status.textContent = error; return; }
             if (status.textContent === "Связь с хостом потеряна") status.textContent = "";
             state = result;
@@ -91,7 +96,7 @@
             }
             lobby.appendChild(element("p","Игроков: "+state.players.length+"/8"));
             app.appendChild(lobby);
-            if (me && me.host) button(app,"Начать викторину",function(){command("start");},state.players.length<2);
+            if (me && me.host) button(app,"Начать викторину",function(){command("start");},state.players.filter(function(p){return p.connected;}).length<2);
             else if (me) button(app,"Выйти",function(){command("leave",{},function(){store(null);rendering="";});});
         } else if (state.phase === "QUESTION" || state.phase === "REVEAL") {
             var section=element("section"); section.appendChild(element("p","Вопрос "+state.round+" / "+state.total,"muted"));
@@ -113,7 +118,7 @@
         var players=element("section"), ordered=state.players.slice();
         if (state.phase === "RESULTS") ordered.sort(function(a,b){return b.score-a.score;});
         ordered.forEach(function(p){
-            var row=element("div",null,"player");row.appendChild(element("span",p.name+(p.host?" · Хост":"")));
+            var row=element("div",null,"player");row.appendChild(element("span",p.name+(p.host?" · Хост":"")+(p.connected?"":" · Нет связи")));
             row.appendChild(element("span",state.phase==="QUESTION"?(p.answered?"✓":"…"):(p.score+" очков")));players.appendChild(row);
         });
         app.appendChild(players);
@@ -129,5 +134,6 @@
         } catch (ignored) {}
     }
     if(session) command("reconnect");
+    setInterval(function(){if(session) command("reconnect");},5000);
     refresh(); connect(); setInterval(refresh,1000);
 }());

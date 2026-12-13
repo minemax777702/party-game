@@ -26,6 +26,7 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
     private val lobby = Lobby("Хост")
     private val quiz = Quiz(sampleQuestions(), SystemClock::elapsedRealtime)
     private val sessions = mutableMapOf(lobby.hostSession.playerId to lobby.hostSession)
+    private val lastSeen = mutableMapOf<String, Long>()
     val roomCode = (1000 + SecureRandom().nextInt(9000)).toString()
     val hostSession = lobby.hostSession
     private val push = object : WebSocketServer(InetSocketAddress(address, 8081)) {
@@ -81,19 +82,25 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
     }
 
     private fun command(request: JSONObject): JSONObject {
+        expireDisconnected()
         val action = request.getString("action")
         if (action == "join") {
             require(request.optString("code") == roomCode) { "Неверный код комнаты" }
             val session = lobby.join(request.getString("name"))
             sessions[session.playerId] = session
+            lastSeen[session.playerId] = SystemClock.elapsedRealtime()
             return JSONObject().put("id", session.playerId).put("token", session.token)
         }
         val id = request.getString("id")
         val session = sessions[id]
         require(session != null && session.token == request.optString("token")) { "Сессия недействительна" }
+        if (id != hostSession.playerId) {
+            lastSeen[id] = SystemClock.elapsedRealtime()
+            lobby.reconnect(session)
+        }
         when (action) {
             "reconnect" -> lobby.reconnect(session)
-            "leave" -> { lobby.leave(session); sessions.remove(id) }
+            "leave" -> { lobby.leave(session); sessions.remove(id); lastSeen.remove(id) }
             "start" -> {
                 require(id == hostSession.playerId) { "Только хост" }
                 val players = lobby.start(session).players.filter { it.connected }.map { it.id }.toSet()
@@ -115,12 +122,20 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
         return JSONObject().put("ok", true)
     }
 
+    private fun expireDisconnected() {
+        val now = SystemClock.elapsedRealtime()
+        for ((id, seen) in lastSeen) {
+            if (now - seen > 30_000) sessions[id]?.let { lobby.disconnect(it) }
+        }
+    }
+
     private fun state(): JSONObject {
+        expireDisconnected()
         val game = quiz.view()
         val players = JSONArray()
         for (player in lobby.snapshot().players) {
             players.put(JSONObject().put("id", player.id).put("name", player.name)
-                .put("host", player.isHost).put("score", if (game.phase == QuizPhase.QUESTION) JSONObject.NULL else game.scores[player.id] ?: 0)
+                .put("host", player.isHost).put("connected", player.connected).put("score", if (game.phase == QuizPhase.QUESTION) JSONObject.NULL else game.scores[player.id] ?: 0)
                 .put("answered", player.id in game.answered))
         }
         return JSONObject().put("phase", game.phase.name).put("round", game.round)

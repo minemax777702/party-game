@@ -15,6 +15,7 @@ android {
     sourceSets {
         getByName("main").java.srcDirs("../lobby/src/main/kotlin", "../game-engine/src/main/kotlin", "../server/src/main/kotlin")
         getByName("main").assets.srcDir("../../web")
+        getByName("test").java.srcDirs("../lobby/src/test/kotlin", "../game-engine/src/test/kotlin")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -23,6 +24,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("org.java-websocket:Java-WebSocket:1.5.7")
     implementation("com.google.zxing:core:3.5.3")
