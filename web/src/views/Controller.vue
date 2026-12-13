@@ -23,7 +23,7 @@ const participants=computed(()=>props.state.players.filter(p=>p.participating))
 const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.rank)
 const selectedGame=computed(()=>gameInfo(props.state.mode))
 const partyActive=computed(()=>!!props.state.party)
-const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['WRITE','DISCUSS','VOTE','BID','WORDS','CLAIM','COLOR'].includes(props.state.party.stage)))
+const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['WRITE','DISCUSS','VOTE','BID','WORDS','WORD_REVIEW','CLAIM','COLOR'].includes(props.state.party.stage)))
 const canSkipRound=computed(()=>!partyActive.value||['WRITE','DISCUSS','VOTE','BID','WORDS'].includes(props.state.party.stage))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
 const gameOpen=computed(()=>props.state.phase==='LOBBY'&&!props.state.locked)
@@ -67,7 +67,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <div v-else class="action-footer"><p class="muted text-center">Ожидаем начала игры</p><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
     <template v-else-if="state.phase==='RESULTS'">
-      <Podium :players="state.players" :unit="state.mode==='AUCTION'?'капитал':'очков'"/>
+      <Podium :players="state.players" :unit="state.mode==='AUCTION'?'баланс':'очков'"/>
       <AuctionAccounts v-if="state.mode==='AUCTION'" :state="state" :self="me.id" details/>
       <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
       <div v-if="me.host" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>

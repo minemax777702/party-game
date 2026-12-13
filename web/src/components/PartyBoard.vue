@@ -25,6 +25,9 @@ const activeName=computed(()=>players.value.find(p=>p.id===props.state.party.tur
 const budget=computed(()=>props.state.party.budgets?.[props.me?.id]??0)
 const ownTurn=computed(()=>participating.value&&props.state.party.turn===props.me.id&&!props.disabled&&!props.state.paused)
 const wordList=computed(()=>privateData.value?.words||[])
+const pendingWords=computed(()=>privateData.value?.pendingWords||[])
+const reviewWords=computed(()=>privateData.value?.reviewWords||[])
+const wordStatus={pending:'На проверке',accepted:'Подтверждено',rejected:'Отклонено',expired:'Не проверено'}
 const wordPoints=computed(()=>wordList.value.reduce((sum,word)=>sum+word.length*10,0))
 const wordInput=ref(null)
 const lastSubmittedWord=ref('')
@@ -34,8 +37,8 @@ function submitWord(){
   lastSubmittedWord.value=text.toLowerCase().replace(/ё/g,'е')
   action('word',{text})
 }
-watch(wordList,words=>{
-  if(lastSubmittedWord.value&&words.includes(lastSubmittedWord.value)){
+watch([wordList,pendingWords],([words,pending])=>{
+  if(lastSubmittedWord.value&&(words.includes(lastSubmittedWord.value)||pending.some(item=>item.word===lastSubmittedWord.value))){
     if(draft.value.trim().toLowerCase().replace(/ё/g,'е')===lastSubmittedWord.value)draft.value=''
     lastSubmittedWord.value=''
     if(stage.value==='WORDS'&&!submitted.value)wordInput.value?.focus()
@@ -44,8 +47,8 @@ watch(wordList,words=>{
 const isDuel=computed(()=>['AUCTION','TERRITORY','WORD_DUEL','COLOR_TRAP'].includes(mode.value))
 watch([()=>props.state.gameId,()=>props.state.round],()=>{draft.value='';bidAmount.value=0;lastSubmittedWord.value=''})
 const timed=computed(()=>props.state.party.timed)
-const duration=computed(()=>({SIGNAL:5,WRITE:35,DISCUSS:120,VOTE:25,BID:20,CLAIM:20,WORDS:props.state.wordSeconds||45,COLOR:8})[stage.value]||1)
-const labels={WAIT:'Ожидание сигнала',SIGNAL:'Сигнал',WRITE:'Придумайте ответ',DISCUSS:'Обсуждение',VOTE:'Голосование',BID:'Ставки',CLAIM:'Захват клеток',WORDS:'Слова',COLOR:'Цвет',REVEAL:'Результаты раунда'}
+const duration=computed(()=>({SIGNAL:5,WRITE:35,DISCUSS:120,VOTE:25,BID:20,CLAIM:20,WORDS:props.state.wordSeconds||45,WORD_REVIEW:60,COLOR:8})[stage.value]||1)
+const labels={WAIT:'Ожидание сигнала',SIGNAL:'Сигнал',WRITE:'Придумайте ответ',DISCUSS:'Обсуждение',VOTE:'Голосование',BID:'Ставки',CLAIM:'Захват клеток',WORDS:'Слова',WORD_REVIEW:'Проверка слов',COLOR:'Цвет',REVEAL:'Результаты раунда'}
 function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,round:props.state.round,...fields})}
 function vote(choice) {if(ready.value&&secretReady.value&&choice.id!==privateData.value?.ownChoice)action('vote',{choiceId:choice.id})}
 </script>
@@ -80,19 +83,35 @@ function vote(choice) {if(ready.value&&secretReady.value&&choice.id!==privateDat
         <p v-else-if="stage==='BID'" class="question-feedback waiting">{{submitted?'Ставка принята':'Игроки делают ставки'}}</p>
       </template>
       <template v-else-if="mode==='WORD_DUEL'">
-        <h1 class="party-prompt">Составьте слова</h1>
+        <h1 class="party-prompt">{{stage==='WORD_REVIEW'?'Проверьте слова соперника':'Составьте слова'}}</h1>
         <div class="duel-letters long-letters" :style="{'--letter-count':state.party.letters?.length||10}"><span v-for="(letter,index) in state.party.letters" :key="index">{{letter}}</span></div>
         <form v-if="stage==='WORDS'&&participating&&!submitted" class="party-form" @submit.prevent="submitWord">
           <label class="field">Слово<input ref="wordInput" v-model="draft" :maxlength="state.party.letters?.length||20" placeholder="Введите слово" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></label>
           <UiButton variant="primary" icon="arrow" type="submit" :disabled="!ready||draft.trim().length<3">Добавить слово</UiButton>
           <UiButton :disabled="!ready" @click="action('doneWords')">Завершить ввод</UiButton>
         </form>
-        <section v-if="participating&&['WORDS','REVEAL'].includes(stage)" class="my-words">
+        <section v-if="participating&&['WORDS','WORD_REVIEW','REVEAL'].includes(stage)" class="my-words">
           <div class="panel-heading"><h2>Мои слова <span class="tag">{{wordList.length}}</span></h2><strong class="accent-text">{{wordPoints}} очков</strong></div>
           <div v-if="wordList.length" class="word-list"><span v-for="word in wordList" :key="word">{{word}} <small>+{{word.length*10}}</small></span></div>
           <p v-else class="muted text-sm">{{secretReady?'Пока нет принятых слов':'Загрузка слов…'}}</p>
+          <div v-if="pendingWords.length" class="word-list"><span v-for="item in pendingWords.filter(w=>w.status!=='accepted')" :key="item.word" :class="'word-'+item.status">{{item.word}} <small>{{wordStatus[item.status]}}</small></span></div>
         </section>
-        <p v-if="stage==='WORDS'" class="question-feedback waiting">{{submitted?'Ответы приняты':'Минимум 3 буквы · 10 очков за букву'}}</p>
+        <p v-if="stage==='WORDS'" class="question-feedback waiting">{{submitted?'Ответы приняты':'От 3 букв · неизвестные слова проверит соперник'}}</p>
+        <section v-if="stage==='WORD_REVIEW'&&participating" class="word-review">
+          <h2>Слова соперника</h2>
+          <p v-if="!secretReady" class="muted">Загрузка слов…</p>
+          <p v-else-if="!reviewWords.length" class="muted">Нет спорных слов. Ожидаем соперника.</p>
+          <article v-for="item in reviewWords" :key="item.word" class="word-review-row">
+            <strong>{{item.word}}</strong>
+            <div v-if="item.status==='pending'" class="word-review-actions">
+              <UiButton variant="icon" icon="close" :label="'Отклонить '+item.word" :disabled="!ready" @click="action('reviewWord',{word:item.word,accepted:false})"/>
+              <UiButton variant="icon" icon="check" :label="'Подтвердить '+item.word" :disabled="!ready" @click="action('reviewWord',{word:item.word,accepted:true})"/>
+            </div>
+            <small v-else>{{wordStatus[item.status]}}</small>
+          </article>
+          <p class="muted text-sm">Подтвердите существующие слова. Непроверенные не засчитываются.</p>
+        </section>
+        <div v-else-if="stage==='WORD_REVIEW'" class="party-wait"><Icon name="users" size="48"/><p>Игроки проверяют спорные слова на смартфонах</p></div>
         <p v-if="stage==='REVEAL'" class="party-summary">{{state.party.summary}}</p>
       </template>
       <template v-else-if="mode==='COLOR_TRAP'">

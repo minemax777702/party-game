@@ -19,21 +19,23 @@ class DuelMatchTest {
         assertEquals(500, game.view()!!.scores["a"])
         assertTrue(game.view()!!.accounts.getValue("a").purchases.isEmpty())
         game.bid("b", id, 1, 80)
-        assertEquals(410, game.view()!!.budgets["a"])
         assertEquals(500, game.view()!!.budgets["b"])
         val account = game.view()!!.accounts.getValue("a")
         assertEquals(90, account.purchases.single().price)
         assertEquals(account.purchases.single().value, account.assets)
         assertEquals(410 + account.assets, account.balance)
+        assertEquals(account.balance, account.cash)
+        assertEquals(account.balance, game.view()!!.budgets["a"])
         assertEquals(account.balance, game.view()!!.scores["a"])
         game.next()
-        game.bid("a", id, 2, 50)
-        game.bid("b", id, 2, 50)
-        assertEquals(410, game.view()!!.budgets["a"])
+        game.bid("a", id, 2, account.balance)
+        game.bid("b", id, 2, 0)
+        val nextAccount = game.view()!!.accounts.getValue("a")
+        assertEquals(nextAccount.purchases.last().value, nextAccount.balance)
         assertEquals(500, game.view()!!.budgets["b"])
         val restored = PartyMatch({ 0L })
         restored.restore(game.checkpoint()!!)
-        assertEquals(account, restored.view()!!.accounts.getValue("a"))
+        assertEquals(nextAccount, restored.view()!!.accounts.getValue("a"))
     }
 
     @Test fun territoryEnforcesTurnAndAdjacency() {
@@ -74,6 +76,34 @@ class DuelMatchTest {
         game.doneWords("a", id, 1)
         game.doneWords("b", id, 1)
         assertEquals(word.length * 10, game.view()!!.scores["a"])
+    }
+
+    @Test fun opponentsReviewUnknownWordsAndCannotReviewOwn() {
+        val game = PartyMatch({ 0L }, Random(4))
+        game.start(PartyMode.WORD_DUEL, players)
+        val view = game.view()!!
+        val puzzle = DuelContent.words.single { it.first == view.letters }
+        val candidates = puzzle.first.lowercase().toList().let { letters ->
+            letters.indices.flatMap { a -> letters.indices.filter { it != a }.flatMap { b ->
+                letters.indices.filter { it != a && it != b }.map { c -> "${letters[a]}${letters[b]}${letters[c]}" }
+            } }
+        }.distinct().filter { it !in puzzle.second }
+        val first = candidates[0]
+        val second = candidates[1]
+        game.word("a", view.gameId, 1, first)
+        game.word("a", view.gameId, 1, second)
+        assertTrue(game.privateView("a")!!.words.isEmpty())
+        assertTrue(game.privateView("b")!!.reviewWords.isEmpty())
+        game.doneWords("a", view.gameId, 1)
+        game.doneWords("b", view.gameId, 1)
+        assertEquals(PartyStage.WORD_REVIEW, game.view()!!.stage)
+        assertTrue(runCatching { game.reviewWord("a", view.gameId, 1, first, true) }.isFailure)
+        game.reviewWord("b", view.gameId, 1, first, true)
+        assertTrue(runCatching { game.reviewWord("b", view.gameId, 1, first, true) }.isFailure)
+        game.reviewWord("b", view.gameId, 1, second, false)
+        assertEquals(PartyStage.REVEAL, game.view()!!.stage)
+        assertEquals(30, game.view()!!.scores["a"])
+        assertEquals(listOf(first), game.privateView("a")!!.words)
     }
 
     @Test fun colorScoresInkNotMeaning() {

@@ -29,7 +29,7 @@ const missedCount=computed(()=>players.value.filter(p=>answerOutcome(p,props.sta
       <RoomInfo :state="state"/>
       <div class="tv-game-meta"><span><Icon name="star" size="21"/>{{selectedGame.id==='QUIZ'?state.settings.rounds+' вопросов':selectedGame.id==='TERRITORY'?'Поле 6 × 6':selectedGame.rounds+' раундов'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="21"/>{{state.wordSeconds||45}} с</span><span><Icon name="users" size="21"/>{{selectedGame.maximum===2?'2 игрока':'От '+selectedGame.minimum+' игроков'}}</span></div>
     </section>
-    <Podium v-else-if="results" :players="players" :unit="state.mode==='AUCTION'?'капитал':'очков'"/>
+    <Podium v-else-if="results" :players="players" :unit="state.mode==='AUCTION'?'баланс':'очков'"/>
     <PartyBoard v-else-if="partyActive" :state="state"/>
     <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
     <Question v-else :state="state"/>

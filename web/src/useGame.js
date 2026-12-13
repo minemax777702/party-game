@@ -88,15 +88,15 @@ export function useGame(role) {
     if (stopped || !result || !scope || result.roomId !== current?.roomId || result.gameId !== current.gameId ||
         result.round !== current.round || result.stage !== current.party?.stage) return
     const previous = personal.value
-    if (previous?.scope === scope && (previous.words?.length || 0) > (result.words?.length || 0)) return
+    if (previous?.scope === scope && ((previous.words?.length || 0) > (result.words?.length || 0) || (previous.pendingWords?.length || 0) > (result.pendingWords?.length || 0) || (previous.reviewWords || []).filter(w=>w.status!=='pending').length > (result.reviewWords || []).filter(w=>w.status!=='pending').length)) return
     if (previous?.scope === scope && JSON.stringify(previous) === JSON.stringify({...result,scope})) return
     personal.value = { ...result, scope }
   }
   async function refreshPrivate() {
     const current = state.value, identity = session.value, scope = privateScope.value
     if (stopped || privateReading || !scope || !identity || role === 'tv' || !current?.party ||
-        !(['DISCUSS','VOTE','WORDS'].includes(current.party.stage) || (current.mode==='WORD_DUEL' && current.party.stage==='REVEAL')) ||
-        (current.party.stage!=='WORDS' && personal.value?.scope === scope)) return
+        !(['DISCUSS','VOTE','WORDS','WORD_REVIEW'].includes(current.party.stage) || (current.mode==='WORD_DUEL' && current.party.stage==='REVEAL')) ||
+        (!['WORDS','WORD_REVIEW'].includes(current.party.stage) && personal.value?.scope === scope)) return
     privateReading = true
     try {
       const result = await request('/api/command', { action:'private', ...identity })

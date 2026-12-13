@@ -119,7 +119,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         val snapshot = state()
                         if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
                         response.put("state", snapshot)
-                        if (selectedMode == "WORD_DUEL" && request.optString("action") in setOf("word", "doneWords", "reconnect")) {
+                        if (selectedMode == "WORD_DUEL" && request.optString("action") in setOf("word", "doneWords", "reviewWord", "reconnect")) {
                             response.put("personal", privateState(request))
                         }
                         runCatching { push.broadcast(snapshot.toString()) }
@@ -143,6 +143,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             .put("stage", view.stage.name).put("role", personal.role ?: JSONObject.NULL)
             .put("location", personal.location ?: JSONObject.NULL).put("ownChoice", personal.ownChoice ?: JSONObject.NULL)
             .put("selected", personal.selected ?: JSONObject.NULL).put("words", JSONArray(personal.words))
+            .put("pendingWords", JSONArray(personal.pendingWords.map { JSONObject().put("word", it.word).put("status", it.status) }))
+            .put("reviewWords", JSONArray(personal.reviewWords.map { JSONObject().put("word", it.word).put("status", it.status) }))
     }
 
     private fun command(request: JSONObject): JSONObject {
@@ -210,6 +212,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "bid" -> party.bid(id, request.getString("gameId"), request.getInt("round"), request.getInt("amount"))
             "claim" -> party.claim(id, request.getString("gameId"), request.getInt("round"), request.getInt("cell"))
             "word" -> party.word(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
+            "reviewWord" -> party.reviewWord(id, request.getString("gameId"), request.getInt("round"), request.getString("word"), request.getBoolean("accepted"))
             "doneWords" -> party.doneWords(id, request.getString("gameId"), request.getInt("round"))
             "color" -> party.color(id, request.getString("gameId"), request.getInt("round"), request.getString("choiceId"))
             "tap" -> party.tap(id, request.getString("gameId"), request.getInt("round"))
@@ -318,7 +321,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
         val partyData = extra?.let {
             JSONObject().put("stage", it.stage.name).put("prompt", it.prompt).put("choices", choices)
-                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.CLAIM, PartyStage.WORDS, PartyStage.COLOR))
+                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.CLAIM, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.COLOR))
                 .put("board", JSONArray(it.board)).put("turn", it.turn ?: JSONObject.NULL).put("legalCells", JSONArray(it.legalCells))
                 .put("budgets", JSONObject(it.budgets)).put("colorWord", it.colorWord ?: JSONObject.NULL)
                 .put("ink", it.ink ?: JSONObject.NULL).put("letters", it.letters ?: JSONObject.NULL)

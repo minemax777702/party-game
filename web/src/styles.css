@@ -368,3 +368,12 @@ body:not(.tv-mode) .auction-accounts{grid-template-columns:minmax(0,1fr)}
 .television .auction-account{padding:14px;gap:8px}
 .television .auction-total strong{font-size:35px}
 .television .tv-roster .auction-accounts{grid-template-columns:1fr}
+
+.word-list .word-pending{background:#473b27;color:#fcd58a}
+.word-list .word-rejected,.word-list .word-expired{background:#382c33;color:var(--danger)}
+.word-review{display:grid;gap:8px;min-width:0}
+.word-review-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--stroke);border-radius:12px;background:var(--surface)}
+.word-review-row strong{min-width:0;overflow-wrap:anywhere}
+.word-review-actions{display:flex;gap:6px;flex:none}
+.word-review-actions .ui-button:first-child{color:var(--danger)}
+.word-review-actions .ui-button:last-child{color:var(--accent)}

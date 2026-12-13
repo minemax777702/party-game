@@ -15,7 +15,7 @@ enum class PartyMode(val title: String, val minimum: Int, val rounds: Int, val m
     COLOR_TRAP("Цветовая ловушка", 2, 10, 2)
 }
 
-enum class PartyStage { WAIT, SIGNAL, WRITE, DISCUSS, VOTE, BID, CLAIM, WORDS, COLOR, REVEAL, RESULTS }
+enum class PartyStage { WAIT, SIGNAL, WRITE, DISCUSS, VOTE, BID, CLAIM, WORDS, WORD_REVIEW, COLOR, REVEAL, RESULTS }
 data class PartyChoice(val id: String, val text: String, val owner: String? = null, val truth: Boolean = false) : Serializable
 data class PartyRoundResult(val points: Int, val message: String) : Serializable
 data class PartyCheckpoint(
@@ -36,7 +36,8 @@ data class PartyView(
     val colorWord: String? = null, val ink: String? = null, val letters: String? = null,
     val accounts: Map<String, AuctionAccount> = emptyMap(), val estimate: String? = null
 )
-data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList())
+data class WordReview(val word: String, val status: String)
+data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList())
 
 class PartyMatch(private val clock: () -> Long, private val random: Random = Random.Default) {
     private var mode: PartyMode? = null
@@ -131,7 +132,8 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.VOTE -> revealVote()
             PartyStage.BID -> revealAuction()
             PartyStage.CLAIM -> advanceTerritory()
-            PartyStage.WORDS -> revealWords()
+            PartyStage.WORDS -> beginWordReview()
+            PartyStage.WORD_REVIEW -> revealWords()
             PartyStage.COLOR -> revealColor()
             else -> return false
         }
@@ -166,7 +168,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         if (entries.size == players.size) beginVote()
     }
 
-    private fun budget(id: String): Int = 500 - (taps[id] ?: 0L).toInt()
+    private fun budget(id: String): Int = 500 + scores.getValue(id)
 
     // The existing checkpoint stores cumulative spend and profit; ledger keys retain
     // individual purchases without changing the serialized checkpoint class.
@@ -178,7 +180,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             val lot = DuelContent.lots[lotIndex]
             AuctionPurchase(index + 1, lot.first, price, lot.second)
         }
-        return AuctionAccount(budget(id), assets, budget(id) + assets, purchases)
+        return AuctionAccount(budget(id), assets, budget(id), purchases)
     }
 
     fun bid(player: String, match: String, currentRound: Int, amount: Int) {
@@ -202,7 +204,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
                 taps["lot:$round:$id"] = highest.toLong()
             }
             award(id, if (won) lot.second - highest else 0,
-                "Ставка: ${bids.getValue(id)} · " + if (won) "Лот получен" else "Лот не получен")
+                "Ставка: ${bids.getValue(id)} · " + if (won) "Начислено ${lot.second}" else "Лот не получен")
         }
         summary = "Оценка: ${lot.second}. " + (winner?.let { "${players.getValue(it)} купил за $highest" } ?: "Лот не продан")
         transition(PartyStage.REVEAL)
@@ -244,24 +246,55 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     private fun wordList(player: String): List<String> = entries[player]?.split("|")?.filter { it.isNotEmpty() }.orEmpty()
 
+    private fun pendingWords(player: String): List<String> = entries["pending:$player"]?.split("|")?.filter { it.isNotEmpty() }.orEmpty()
+    private fun reviewKey(owner: String, word: String) = "review:$owner:$word"
+    private fun reviewStatus(owner: String, word: String): String =
+        votes[reviewKey(owner, word)] ?: if (stage in listOf(PartyStage.REVEAL, PartyStage.RESULTS)) "expired" else "pending"
+
+    private fun beginWordReview() {
+        votes.clear()
+        if (players.keys.any { pendingWords(it).isNotEmpty() }) transition(PartyStage.WORD_REVIEW, 60_000)
+        else revealWords()
+    }
+
+    private fun reviewComplete(player: String): Boolean =
+        players.keys.filter { it != player }.all { owner ->
+            pendingWords(owner).all { reviewKey(owner, it) in votes }
+        }
+
+    fun reviewWord(player: String, match: String, currentRound: Int, word: String, accepted: Boolean) {
+        validate(player, match, currentRound)
+        check(stage == PartyStage.WORD_REVIEW && mode == PartyMode.WORD_DUEL)
+        val owner = players.keys.single { it != player }
+        require(word in pendingWords(owner)) { "Слово недоступно для проверки" }
+        val key = reviewKey(owner, word)
+        check(key !in votes) { "Слово уже проверено" }
+        votes[key] = if (accepted) "accepted" else "rejected"
+        if (accepted) entries[owner] = (wordList(owner) + word).joinToString("|")
+        if (players.keys.all(::reviewComplete)) revealWords()
+    }
+
     fun word(player: String, match: String, currentRound: Int, input: String) {
         validate(player, match, currentRound)
         check(stage == PartyStage.WORDS && player !in votes)
         val text = input.trim().lowercase(java.util.Locale.ROOT).replace('ё','е')
         val puzzle = DuelContent.words[deck[round - 1]]
         require(text.length in 3..puzzle.first.length && text.all { it in 'а'..'я' }) { "Введите слово из русских букв, не короче трёх символов" }
-        require(text !in wordList(player)) { "Вы уже ввели это слово" }
+        require(text !in wordList(player) && text !in pendingWords(player)) { "Вы уже ввели это слово" }
         val available = puzzle.first.lowercase(java.util.Locale.ROOT).replace('ё', 'е').groupingBy { it }.eachCount()
         require(text.groupingBy { it }.eachCount().all { (letter, count) -> count <= (available[letter] ?: 0) }) { "В исходном слове недостаточно таких букв" }
-        require(text in puzzle.second) { "Слово не найдено в словаре" }
-        entries[player] = (wordList(player) + text).joinToString("|")
+        if (text in puzzle.second) entries[player] = (wordList(player) + text).joinToString("|")
+        else {
+            require(pendingWords(player).size < 30) { "Лимит спорных слов за раунд — 30" }
+            entries["pending:$player"] = (pendingWords(player) + text).joinToString("|")
+        }
     }
 
     fun doneWords(player: String, match: String, currentRound: Int) {
         validate(player, match, currentRound)
         check(stage == PartyStage.WORDS && player !in votes)
         votes[player] = "done"
-        if (votes.size == players.size) revealWords()
+        if (votes.size == players.size) beginWordReview()
     }
 
     private fun revealWords() {
@@ -386,7 +419,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     fun pause() {
         tick()
         // Reaction timing must not be manipulated once a round starts.
-        check(mode != PartyMode.REACTION && stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.CLAIM, PartyStage.COLOR) && pausedAt == null)
+        check(mode != PartyMode.REACTION && stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.CLAIM, PartyStage.COLOR) && pausedAt == null)
         pausedAt = clock()
     }
     fun resume() {
@@ -419,6 +452,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.WAIT, PartyStage.SIGNAL -> taps.keys
             PartyStage.WRITE, PartyStage.BID -> entries.keys
             PartyStage.WORDS, PartyStage.COLOR -> votes.keys
+            PartyStage.WORD_REVIEW -> players.keys.filter(::reviewComplete).toSet()
             PartyStage.VOTE -> votes.keys
             PartyStage.REVEAL -> results.keys
             else -> emptySet()
@@ -464,7 +498,10 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             if (player == spy) "spy" else "civilian"
         } else null
         return PartyPrivate(role, if (role == "civilian") PartyPrompts.locations[deck[round - 1]] else null,
-            choices.firstOrNull { it.owner == player }?.id, votes[player], if (mode == PartyMode.WORD_DUEL) wordList(player) else emptyList())
+            choices.firstOrNull { it.owner == player }?.id, votes[player], if (mode == PartyMode.WORD_DUEL) wordList(player) else emptyList(),
+            if (mode == PartyMode.WORD_DUEL) pendingWords(player).map { WordReview(it, reviewStatus(player, it)) } else emptyList(),
+            if (mode == PartyMode.WORD_DUEL && stage == PartyStage.WORD_REVIEW) players.keys.filter { it != player }
+                .flatMap { owner -> pendingWords(owner).map { WordReview(it, reviewStatus(owner, it)) } } else emptyList())
     }
 
     fun checkpoint(): PartyCheckpoint? {
