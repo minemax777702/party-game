@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       PARTY_VERSION_CODE: ${{ github.run_number }}
     steps:
