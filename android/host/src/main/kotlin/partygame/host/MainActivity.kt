@@ -14,6 +14,13 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
+import android.text.InputFilter
+import android.view.View
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.net.Inet4Address
@@ -23,6 +30,15 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var info: TextView
     private lateinit var start: Button
+    private lateinit var name: EditText
+    private val handler = Handler(Looper.getMainLooper())
+    private var starting = false
+    private val update = object : Runnable {
+        override fun run() {
+            if (starting && (service?.server != null || service?.failure != null)) { starting = false; showServer() }
+            handler.postDelayed(this, 250)
+        }
+    }
     private var web: WebView? = null
     private var bound = false
     private var service: HostService? = null
@@ -45,10 +61,23 @@ class MainActivity : Activity() {
         }
         info = TextView(this).apply { textSize = 17f; setTextColor(0xffe6e9f4.toInt()); text = "Party Game\nПодключите телефон и телевизор к одной сети Wi-Fi." }
         start = Button(this).apply { text = "Создать игру"; isAllCaps = false; setTextColor(0xff11131b.toInt()); backgroundTintList = android.content.res.ColorStateList.valueOf(0xffb7f36a.toInt()); setOnClickListener { startGame() } }
+        name = EditText(this).apply {
+            hint = "Ваше имя"
+            setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(24))
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xffa9b0c1.toInt())
+            setText(getPreferences(MODE_PRIVATE).getString("playerName", ""))
+            val inset = (14 * resources.displayMetrics.density).toInt()
+            setPadding(inset, inset, inset, inset)
+            background = GradientDrawable().apply { setColor(0xff232838.toInt()); cornerRadius = inset.toFloat() }
+        }
         root.addView(info)
+        root.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (20 * resources.displayMetrics.density).toInt(); bottomMargin = (12 * resources.displayMetrics.density).toInt() })
         root.addView(start)
         setContentView(root)
         bindHost()
+        handler.post(update)
     }
 
     private fun bindHost() {
@@ -56,17 +85,27 @@ class MainActivity : Activity() {
     }
 
     private fun startGame() {
+        if (starting) return
+        val playerName = name.text.toString().trim()
+        if (playerName.isEmpty() || playerName.any { it.isISOControl() }) { name.error = "Введите имя"; return }
+        getPreferences(MODE_PRIVATE).edit().putString("playerName", playerName).apply()
         val address = localAddress()
         if (address == null) { info.text = "Локальная сеть не найдена. Подключитесь к Wi-Fi или включите точку доступа."; return }
-        val intent = Intent(this, HostService::class.java).putExtra("address", address)
+        val intent = Intent(this, HostService::class.java).putExtra("address", address).putExtra("name", playerName)
+        starting = true
+        start.isEnabled = false
+        info.text = "Создание комнаты…"
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         bindHost()
-        root.postDelayed({ showServer() }, 500)
+
     }
 
     private fun showServer() {
         val server = service?.server
         if (server == null) {
+            if (starting) return
+            name.visibility = View.VISIBLE
+            start.isEnabled = true
             web?.let { root.removeView(it); it.destroy() }
             web = null
             info.text = service?.failure ?: "Party Game\nПодключите телефон и телевизор к одной сети Wi-Fi."
@@ -74,7 +113,9 @@ class MainActivity : Activity() {
             start.setOnClickListener { startGame() }
             return
         }
-        info.text = "На телевизоре откройте:\nhttp://${server.address}:8080/tv\nКод комнаты: ${server.roomCode}"
+        name.visibility = View.GONE
+        start.isEnabled = true
+        info.text = "Party Game"
         start.text = "Закрыть лобби"
         start.setOnClickListener {
             if (bound) { unbindService(connection); bound = false }
@@ -116,6 +157,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(update)
         if (bound) unbindService(connection)
         web?.destroy()
         super.onDestroy()

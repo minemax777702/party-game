@@ -38,7 +38,7 @@ class HostService : Service() {
             val address = intent?.getStringExtra("address")
             if (address == null) { stopSelf(); return START_NOT_STICKY }
             try {
-                server = GameServer(assets, address).also { it.launch() }
+                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1").also { it.launch() }
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
                 failure = null
             } catch (error: Exception) {

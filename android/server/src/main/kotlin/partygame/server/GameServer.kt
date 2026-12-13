@@ -24,12 +24,12 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class GameServer(private val assets: AssetManager, val address: String) : NanoHTTPD(address, 8080) {
+class GameServer(private val assets: AssetManager, val address: String, administratorName: String) : NanoHTTPD(address, 8080) {
     private val lock = Any()
     private val roomId = UUID.randomUUID().toString()
     private var sequence = 0L
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
-    private val lobby = Lobby("Хост")
+    private val lobby = Lobby(administratorName)
     private val quiz = Quiz(sampleQuestions(), SystemClock::elapsedRealtime)
     private val sessions = mutableMapOf(lobby.hostSession.playerId to lobby.hostSession)
     private val lastSeen = mutableMapOf<String, Long>()
@@ -114,7 +114,7 @@ class GameServer(private val assets: AssetManager, val address: String) : NanoHT
             "reconnect" -> lobby.reconnect(session)
             "leave" -> { lobby.leave(session); sessions.remove(id); lastSeen.remove(id) }
             "start" -> {
-                require(id == hostSession.playerId) { "Только хост" }
+                require(id == hostSession.playerId) { "Только администратор" }
                 val players = lobby.start(session).players.filter { it.connected }.map { it.id }.toSet()
                 quiz.start(players)
             }

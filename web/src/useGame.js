@@ -57,7 +57,7 @@ export function useGame(role) {
       if (action === 'leave') save(null)
       if (result.state) apply(result.state)
       return result
-    } catch (failure) { if (!silent) error.value = failure.name === 'AbortError' ? 'Хост не отвечает' : failure.message }
+    } catch (failure) { if (!silent) error.value = failure.name === 'AbortError' ? 'Сервер не отвечает' : failure.message }
     finally { pending.value = false }
   }
   function connect() {
