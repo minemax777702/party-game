@@ -1,0 +1,61 @@
+package partygame.host
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.Binder
+import android.os.IBinder
+import android.os.PowerManager
+import partygame.server.GameServer
+
+class HostService : Service() {
+    inner class LocalBinder : Binder() { val service get() = this@HostService }
+    private val binder = LocalBinder()
+    var server: GameServer? = null
+        private set
+    var failure: String? = null
+        private set
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "stop") { stopSelf(); return START_NOT_STICKY }
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel("game", "Локальная игра", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "game") else Notification.Builder(this)
+        startForeground(1, notification.setContentTitle("Party Game").setContentText("Локальная игра запущена")
+            .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(open).setOngoing(true).build())
+        if (server == null) {
+            val address = intent?.getStringExtra("address")
+            if (address == null) { stopSelf(); return START_NOT_STICKY }
+            try {
+                server = GameServer(assets, address).also { it.launch() }
+                wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
+                failure = null
+            } catch (error: Exception) {
+                failure = error.message ?: "Не удалось запустить сервер"
+                server?.shutdown()
+                server = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        server?.shutdown()
+        server = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+    }
+}
