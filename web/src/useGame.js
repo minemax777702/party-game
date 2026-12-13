@@ -1,12 +1,16 @@
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { acceptState, mergePresentation, remainingAt } from './state.js'
+import { privateKey } from './games.js'
 
 export const gameClockKey = Symbol('gameClock')
 export const connectionKey = Symbol('connection')
+export const privateGameKey = Symbol('privateGame')
 
 export function useGame(role) {
   const state = shallowRef(null)
   const session = shallowRef(null)
+  const personal = shallowRef(null)
+  let privateReading = false, privatePoll
   const remaining = ref(0)
   const online = ref(false)
   const error = ref('')
@@ -47,10 +51,9 @@ export function useGame(role) {
     if (latest && latest.roomId !== value.roomId) epoch++
     const now = performance.now()
     const sameRound = latest && latest.roomId === value.roomId && latest.gameId === value.gameId &&
-      latest.phase === value.phase && latest.round === value.round && latest.paused === value.paused
+      latest.phase === value.phase && latest.party?.stage === value.party?.stage && latest.round === value.round && latest.paused === value.paused
     const reported = Math.max(0, Number(value.remaining) || 0)
-    const running = !value.paused && (value.phase === 'COUNTDOWN' || value.phase === 'QUESTION' ||
-      (value.phase === 'REVEAL' && value.settings?.automatic))
+    const running = !value.paused && (value.party ? value.party.timed : (value.phase === 'COUNTDOWN' || value.phase === 'QUESTION' || (value.phase === 'REVEAL' && value.settings?.automatic)))
     // Suppress tiny backwards timer jumps due to network latency.
     const predicted = remainingAt(anchor, now)
     const corrected = sameRound && running && Math.abs(reported - predicted) < 350
@@ -78,6 +81,22 @@ export function useGame(role) {
       return data
     } finally { clearTimeout(timeout) }
   }
+
+  const privateScope = computed(() => privateKey(state.value, session.value?.id))
+  async function refreshPrivate() {
+    const current = state.value, identity = session.value, scope = privateScope.value
+    if (stopped || privateReading || !scope || !identity || role === 'tv' || !current?.party ||
+        !['DISCUSS','VOTE'].includes(current.party.stage) || personal.value?.scope === scope) return
+    privateReading = true
+    try {
+      const result = await request('/api/command', { action:'private', ...identity })
+      if (!stopped && scope === privateScope.value && result.roomId === current.roomId &&
+          result.gameId === current.gameId && result.round === current.round && result.stage === current.party.stage) {
+        personal.value = { ...result, scope }
+      }
+    } catch {} finally { privateReading = false }
+  }
+  watch(privateScope, () => { personal.value = null; refreshPrivate() })
 
   async function refresh() {
     if (reading || stopped) return
@@ -141,6 +160,7 @@ export function useGame(role) {
     poll = setInterval(() => {
       if (socket?.readyState !== 1 || Date.now() - lastSnapshotAt > 3000) refresh()
     }, 1500)
+    privatePoll = setInterval(refreshPrivate, 1000)
     heartbeat = setInterval(() => { if (session.value) command('reconnect', {}, true) }, 8000)
   })
   onUnmounted(() => {
@@ -148,9 +168,10 @@ export function useGame(role) {
     clearTimeout(retry)
     clearInterval(poll)
     clearInterval(heartbeat)
+    clearInterval(privatePoll)
     clearInterval(clock)
     clearInterval(watchdog)
     socket?.close()
   })
-  return { state, session, me, online, remaining, error, pending, command }
+  return { state, session, me, online, remaining, error, pending, command, personal }
 }

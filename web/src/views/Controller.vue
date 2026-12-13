@@ -11,6 +11,8 @@ import Icon from '../components/Icon.vue'
 import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
 import { rank, invitationCode } from '../state.js'
+import { games, gameInfo } from '../games.js'
+import PartyBoard from '../components/PartyBoard.vue'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean})
 const emit=defineEmits(['command'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
@@ -18,6 +20,9 @@ try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Numbe
 const ready=computed(()=>!props.pending&&props.online)
 const participants=computed(()=>props.state.players.filter(p=>p.participating))
 const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.rank)
+const selectedGame=computed(()=>gameInfo(props.state.mode))
+const partyActive=computed(()=>!!props.state.party)
+const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['WRITE','DISCUSS','VOTE'].includes(props.state.party.stage)))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
 const gameOpen=computed(()=>props.state.phase==='LOBBY'&&!props.state.locked)
 const difficulty={mixed:'Смешанная',easy:'Лёгкая',medium:'Средняя',hard:'Сложная'}
@@ -29,7 +34,7 @@ function open(which){if(which==='music')volume.value=props.state.musicVolume;mod
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
-watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset'].includes(modal.value))modal.value=''})
+watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'].includes(modal.value))modal.value=''})
 </script>
 <template>
   <form v-if="!me&&!administrator" class="panel join-panel" @submit.prevent="send('join',{name:name.trim(),code,avatar})">
@@ -44,45 +49,50 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset'].includ
   <section v-else-if="!me" class="panel empty-screen"><Icon name="info" size="32"/><h1>Комната недоступна</h1><p class="muted">Откройте комнату заново в приложении.</p></section>
   <template v-else>
     <template v-if="state.phase==='LOBBY'">
-      <div class="page-title"><div><span class="eyebrow accent-text">Викторина</span><h1>Лобби</h1></div><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
-      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div class="room-summary"><span><Icon name="star" size="17"/>{{state.settings.rounds}} вопросов</span><span><Icon name="timer" size="17"/>{{state.settings.seconds}} с</span><span>{{difficulty[state.settings.difficulty]}}</span></div></div>
+      <div class="page-title"><div><span class="eyebrow accent-text">{{selectedGame.title}}</span><h1>Лобби</h1></div><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
+      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div v-if="state.mode==='QUIZ'||!state.mode" class="room-summary"><span><Icon name="star" size="17"/>{{state.settings.rounds}} вопросов</span><span><Icon name="timer" size="17"/>{{state.settings.seconds}} с</span><span>{{difficulty[state.settings.difficulty]}}</span></div><div v-else class="room-summary"><span>{{selectedGame.rounds}} раундов · от {{selectedGame.minimum}} игроков</span></div></div>
       <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
       <template v-if="me.host">
+        <UiButton icon="star" @click="open('games')">Выбрать игру · {{selectedGame.title}}</UiButton>
         <div class="admin-tools">
-          <UiButton icon="settings" @click="open('settings')">Настройки</UiButton>
+          <UiButton v-if="selectedGame.id==='QUIZ'" icon="settings" @click="open('settings')">Настройки</UiButton>
           <UiButton :icon="state.locked?'lock':'unlock'" :disabled="!ready" @click="send('lock',{locked:!state.locked})">{{state.locked?'Закрыто':'Открыто'}}</UiButton>
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
         </div>
-        <div class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<2" @click="send('start')">Начать игру</UiButton><small v-if="connected<2">Нужно минимум два игрока</small></div>
+        <div class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum">Минимум игроков: {{selectedGame.minimum}}</small></div>
       </template>
       <div v-else class="action-footer"><p class="muted text-center">Ожидаем начала игры</p><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
     <template v-else-if="state.phase==='RESULTS'">
       <Podium :players="state.players"/>
-      <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="state.phase" :self="me.id"/></section>
+      <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
       <div v-if="me.host" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
     </template>
     <template v-else>
-      <Countdown v-if="state.phase==='COUNTDOWN'" :state="state"/>
+      <PartyBoard v-if="partyActive" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
+      <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
       <Question v-else :state="state" :interactive="me.participating" :answered="me.answered" :result="me.result" :disabled="!ready" @answer="send('answer',{gameId:state.gameId,round:state.round,option:$event})"/>
-      <section v-if="state.phase==='REVEAL'&&me.participating" class="panel personal-result">
+      <section v-if="!partyActive&&state.phase==='REVEAL'&&me.participating" class="panel personal-result">
         <div class="result-symbol" :class="{negative:!me.result?.correct}"><Icon :name="me.result?.correct?'check':'close'" size="25"/></div>
         <div class="result-text"><h2>{{me.result?.correct?'Правильный ответ':me.result?'Неверный ответ':'Время вышло'}}</h2><small>{{place}} место · {{me.score}} очков</small></div>
         <strong class="result-points">+{{me.result?.points||0}}</strong>
       </section>
       <template v-if="me.host">
         <div class="game-controls">
-          <UiButton :icon="state.paused?'play':'pause'" :disabled="!ready" @click="send(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
-          <UiButton v-if="state.phase==='QUESTION'" icon="skip" :disabled="!ready" @click="send('skip')">Пропустить</UiButton>
+          <UiButton v-if="canManageRound" :icon="state.paused?'play':'pause'" :disabled="!ready" @click="send(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
+          <UiButton v-if="state.phase==='QUESTION'&&canManageRound" icon="skip" :disabled="!ready" @click="send('skip')">Пропустить</UiButton>
           <UiButton v-else-if="state.phase==='REVEAL'" variant="primary" icon="arrow" :disabled="!ready||state.paused" @click="send('next')">{{state.round===state.total?'Итоги':'Далее'}}</UiButton>
           <UiButton variant="icon" icon="music" label="Музыка" @click="open('music')"/>
           <UiButton variant="icon" class="end-game-button" icon="stop" label="Завершить игру" @click="open('reset')"/>
         </div>
       </template>
-      <section v-if="state.phase==='REVEAL'" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="state.phase" :self="me.id"/></section>
+      <section v-if="state.phase==='REVEAL'" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
     </template>
   </template>
+  <Modal v-if="modal==='games'" title="Выберите игру" @close="modal=''">
+    <div class="game-catalog"><button v-for="game in games" :key="game.id" type="button" class="game-catalog-item" :class="{selected:selectedGame.id===game.id}" :disabled="!ready" @click="confirm('selectGame',{mode:game.id})"><span class="game-catalog-icon"><Icon :name="game.icon" size="26"/></span><span><strong>{{game.title}}</strong><small>{{game.minimum}}–8 игроков · {{game.description}}</small></span><Icon v-if="selectedGame.id===game.id" name="check"/></button></div>
+  </Modal>
   <Modal v-if="modal==='settings'" title="Настройки игры" @close="modal=''"><GameSettings :state="state" :disabled="!ready" @save="confirm('configure',$event)"/></Modal>
   <Modal v-if="modal==='music'" title="Музыка телевизора" @close="modal=''">
     <label class="switch-row"><span>Музыка</span><input type="checkbox" class="switch" :checked="state.musicEnabled" :disabled="!ready" @change="send('music',{enabled:$event.target.checked,volume:state.musicVolume})"></label>
@@ -91,7 +101,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset'].includ
   <Modal v-if="modal==='history'" title="История игр" @close="modal=''">
     <p v-if="!state.history.length" class="empty-state">Завершённых игр пока нет</p>
     <article v-for="game in [...state.history].reverse()" :key="game.gameId" class="history-entry">
-      <h3>{{new Date(game.date).toLocaleString('ru-RU')}}</h3><small>{{game.rounds}} вопросов</small>
+      <h3>{{new Date(game.date).toLocaleString('ru-RU')}}</h3><small>{{gameInfo(game.mode).title}} · {{game.rounds}} раундов</small>
       <div v-for="p in rank(game.players.filter(p=>p.participating))" :key="p.id" class="history-row"><span>{{p.rank}}. {{p.name}}</span><strong>{{p.score}}</strong></div>
     </article>
   </Modal>

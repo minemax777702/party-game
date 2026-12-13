@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
-import { useGame, gameClockKey, connectionKey } from './useGame.js'
+import { useGame, gameClockKey, connectionKey, privateGameKey } from './useGame.js'
 import Television from './views/Television.vue'
 import Controller from './views/Controller.vue'
 import MusicControl from './components/MusicControl.vue'
@@ -8,9 +8,10 @@ import UiButton from './components/UiButton.vue'
 import Icon from './components/Icon.vue'
 
 const role=location.pathname==='/host'?'host':location.pathname==='/play'?'player':'tv'
-const {state,me,online,remaining,error,pending,command}=useGame(role)
+const {state,me,online,remaining,error,pending,command,personal}=useGame(role)
 provide(gameClockKey,remaining)
 provide(connectionKey,online)
+provide(privateGameKey,personal)
 const scale=ref(1),fullscreenActive=ref(false)
 const stageStyle=computed(()=>role==='tv'?{transform:'translate(-50%, -50%) scale('+scale.value+')'}:undefined)
 let errorTimer

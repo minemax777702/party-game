@@ -268,3 +268,42 @@ img,svg{display:block}
 .tv-roster .outcome-label{font-size:12px}
 .tv-roster .outcome-icon{width:25px;height:25px}
 .tv-roster .player-points{min-width:54px}
+
+.game-catalog{display:grid;gap:8px}
+.game-catalog-item{display:flex;align-items:center;text-align:left;gap:12px;padding:12px;width:100%;border:1px solid var(--stroke);border-radius:14px;background:var(--surface);min-width:0}
+.game-catalog-item.selected{border-color:var(--accent)}
+.game-catalog-item>span:nth-child(2){flex:1;min-width:0}
+.game-catalog-item strong,.game-catalog-item small{display:block;line-height:1.35}
+.game-catalog-item small{margin-top:5px}
+.game-catalog-icon{width:44px;height:44px;display:grid;place-items:center;flex:none;background:#303746;border-radius:12px;color:var(--accent)}
+.party-board{display:flex;flex-direction:column;gap:14px;min-height:0}
+.party-prompt{font-size:25px;overflow-wrap:anywhere}
+.party-form{display:grid;gap:12px}
+.party-wait{display:flex;flex:1;min-height:120px;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:15px;color:var(--pending)}
+.secret-card{display:flex;flex-direction:column;gap:8px;padding:18px;border:1px solid #6b6193;border-radius:15px;background:#302a46}
+.secret-card strong{font-size:22px}
+.reaction-pad{display:flex;flex:1;min-height:245px;width:100%;flex-direction:column;justify-content:center;align-items:center;gap:16px;background:#3c292f;color:#ffc1bb;border:2px solid #a56568;border-radius:20px;text-align:center;padding:16px;touch-action:manipulation}
+.reaction-pad strong{font-size:38px;line-height:1.1}
+.reaction-pad.signal{background:#30462c;border-color:#a6cf71;color:var(--accent)}
+.reaction-pad.submitted{background:#243a58;border-color:#79a9ed;color:var(--pending)}
+.party-choices{display:grid;gap:8px;min-height:0}
+.party-choice{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid var(--stroke);border-radius:12px;background:var(--surface);text-align:left;min-width:0;width:100%;min-height:48px}
+.party-choice-text{flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px;line-height:1.2}
+.party-choice-text small{display:block;margin-top:3px}
+.party-choice.truth{background:#2b3c2a;border-color:#8fba62;color:var(--accent)}
+.party-choice.own{border-color:#79a9ed;color:var(--pending)}
+.party-choice:disabled:not(.own){opacity:.7}
+.party-summary{display:flex;gap:9px;align-items:center;padding:10px;border-radius:12px;background:#303746;overflow-wrap:anywhere;font-size:16px;line-height:1.25}
+.television .party-board{gap:12px}
+.television .party-prompt{font-size:28px;line-height:1.15}
+.television .party-board .question-meta{flex:none}
+.television .party-board .party-wait{font-size:22px}
+.television .reaction-pad{min-height:0}
+.television .reaction-pad strong{font-size:68px}
+.television .reaction-pad span{font-size:22px}
+.television .party-choices{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);flex:1;gap:7px}
+.television .party-choice{padding:7px;min-height:0;gap:7px}
+.television .party-choice .letter{width:28px;height:28px;font-size:13px}
+.television .party-choice-text{font-size:15px}
+.television .party-choice-text small{font-size:11px;line-height:1.1}
+.television .party-summary{font-size:16px;flex:none}

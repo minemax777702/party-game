@@ -13,6 +13,10 @@ import partygame.game.Quiz
 import partygame.game.QuizPhase
 import partygame.game.QuestionBank
 import partygame.game.GameSettings
+import partygame.game.PartyMatch
+import partygame.game.PartyMode
+import partygame.game.PartyStage
+import partygame.lobby.LobbyPhase
 import java.io.File
 import partygame.lobby.Lobby
 import partygame.lobby.PlayerSession
@@ -29,10 +33,14 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val roomId = UUID.randomUUID().toString()
     private var sequence = 0L
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
-    private val saved = if (restore) RoomStorage.read(checkpointFile) ?: error("Не удалось восстановить комнату") else null
+    private val savedRoom = if (restore) RoomStorage.read(checkpointFile) ?: error("Не удалось восстановить комнату") else null
+    private val saved = savedRoom?.base
     private val lobby = Lobby(administratorName, saved = saved?.lobby)
     private val bank = QuestionBank.all()
     private val quiz = Quiz(bank, SystemClock::elapsedRealtime).apply { saved?.quiz?.let(::restore) }
+    private val party = PartyMatch(SystemClock::elapsedRealtime).apply { savedRoom?.party?.let(::restore) }
+    private var selectedMode = savedRoom?.mode ?: "QUIZ"
+    private var lastPublish = 0L
     private var musicEnabled = saved?.musicEnabled ?: true
     private var musicVolume = saved?.musicVolume ?: 35
     private var recordedGame = saved?.recordedGame.orEmpty()
@@ -60,7 +68,12 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         try {
             push.start()
             saveRoom(true)
-            scheduler.scheduleAtFixedRate({ runCatching { publish() } }, 0, 1, TimeUnit.SECONDS)
+            scheduler.scheduleAtFixedRate({ runCatching {
+                synchronized(lock) {
+                    val changed = party.tick()
+                    if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
+                }
+            } }, 0, 50, TimeUnit.MILLISECONDS)
         } catch (error: Exception) { shutdown(); throw error }
     }
 
@@ -69,7 +82,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun saveRoom(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (!persistenceEnabled || !force && now - lastSave < 3000) return
-        RoomStorage.write(checkpointFile, RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame))
+        RoomStorage.write(checkpointFile, StoredRoom(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint()))
         lastSave = now
     }
 
@@ -98,6 +111,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     require(length in 1..8192) { "Недопустимый запрос" }
                     val request = JSONObject(readUtf8Body(session.inputStream, length))
                     val result = synchronized(lock) {
+                        if (request.optString("action") == "private") return@synchronized privateState(request)
                         val response = command(request)
                         val snapshot = state()
                         if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
@@ -112,6 +126,17 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         } catch (error: Exception) {
             json(JSONObject().put("error", error.message ?: "Ошибка запроса"), Response.Status.BAD_REQUEST)
         }
+    }
+
+    private fun privateState(request: JSONObject): JSONObject {
+        val session = sessions[request.getString("id")]
+        require(session != null && session.token == request.optString("token")) { "Сессия недействительна" }
+        val view = party.view() ?: return JSONObject()
+        val personal = party.privateView(session.playerId) ?: return JSONObject()
+        return JSONObject().put("roomId", roomId).put("gameId", view.gameId).put("round", view.round)
+            .put("stage", view.stage.name).put("role", personal.role ?: JSONObject.NULL)
+            .put("location", personal.location ?: JSONObject.NULL).put("ownChoice", personal.ownChoice ?: JSONObject.NULL)
+            .put("selected", personal.selected ?: JSONObject.NULL)
     }
 
     private fun command(request: JSONObject): JSONObject {
@@ -131,13 +156,20 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             lastSeen[id] = SystemClock.elapsedRealtime()
             lobby.reconnect(session)
         }
-        if (action in setOf("configure", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
+        if (action in setOf("selectGame", "configure", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
             require(id == hostSession.playerId) { "Только администратор" }
         }
         when (action) {
             "reconnect" -> lobby.reconnect(session)
             "leave" -> { lobby.leave(session); sessions.remove(id); lastSeen.remove(id) }
+            "selectGame" -> {
+                check(lobby.snapshot().phase == LobbyPhase.WAITING)
+                val choice = request.getString("mode")
+                require(choice == "QUIZ" || PartyMode.entries.any { it.name == choice })
+                selectedMode = choice
+            }
             "configure" -> {
+                check(selectedMode == "QUIZ")
                 quiz.configure(GameSettings(request.getInt("rounds"), request.getInt("seconds"),
                     request.getString("category"), request.getString("difficulty"),
                     request.getBoolean("speedBonus"), request.getBoolean("streakBonus"), request.getBoolean("automatic")))
@@ -149,28 +181,36 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 sessions.remove(target)
                 lastSeen.remove(target)
             }
-            "pause" -> quiz.pause()
-            "resume" -> quiz.resume()
-            "skip" -> quiz.skip()
+            "pause" -> if (party.active) party.pause() else quiz.pause()
+            "resume" -> if (party.active) party.resume() else quiz.resume()
+            "skip" -> if (party.active) party.skip() else quiz.skip()
             "music" -> {
                 musicEnabled = request.getBoolean("enabled")
                 musicVolume = request.getInt("volume").coerceIn(0, 100)
             }
             "start" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                val players = lobby.start(session).players.filter { it.connected }.map { it.id }.toSet()
-                quiz.start(players)
+                val connected = lobby.snapshot().players.filter { it.connected }
+                val mode = if (selectedMode == "QUIZ") null else PartyMode.valueOf(selectedMode)
+                require(connected.size >= (mode?.minimum ?: 2)) { "Недостаточно игроков" }
+                lobby.start(session)
+                if (mode == null) quiz.start(connected.map { it.id }.toSet())
+                else party.start(mode, connected.associate { it.id to it.name })
             }
+            "tap" -> party.tap(id, request.getString("gameId"), request.getInt("round"))
+            "write" -> party.write(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
+            "vote" -> party.vote(id, request.getString("gameId"), request.getInt("round"), request.getString("choiceId"))
             "answer" -> quiz.answer(id, request.getInt("round"), request.getInt("option"), request.getString("gameId"))
             "next" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                quiz.next()
+                if (party.active) party.next() else quiz.next()
             }
             "reset" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                check(quiz.view().phase != QuizPhase.LOBBY) { "Игра не запущена" }
+                check(party.active || quiz.view().phase != QuizPhase.LOBBY) { "Игра не запущена" }
                 lobby.finish(session)
                 quiz.reset()
+                party.reset()
             }
             else -> error("Неизвестная команда")
         }
@@ -185,6 +225,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     private fun publish() = synchronized(lock) {
+        lastPublish = SystemClock.elapsedRealtime()
         val snapshot = state()
         runCatching { saveRoom(false) }
         if (push.connections.isNotEmpty()) push.broadcast(snapshot.toString())
@@ -193,15 +234,28 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun state(): JSONObject {
         expireDisconnected()
         val game = quiz.view()
+        val extra = party.view()
+        val phase = when (extra?.stage) {
+            null -> game.phase.name
+            PartyStage.REVEAL -> "REVEAL"
+            PartyStage.RESULTS -> "RESULTS"
+            else -> "QUESTION"
+        }
+        val activeGameId = extra?.gameId ?: game.gameId
+        val total = extra?.mode?.rounds ?: game.total
         val players = JSONArray()
         val config = game.settings
         for (player in lobby.snapshot().players) {
             players.put(JSONObject().put("id", player.id).put("name", player.name)
                 .put("host", player.isHost).put("connected", player.connected).put("avatar", player.avatar)
-                .put("participating", player.id in game.stats)
-                .put("score", if (game.phase == QuizPhase.QUESTION) JSONObject.NULL else game.scores[player.id] ?: 0)
-                .put("answered", player.id in game.answered).apply {
-                    if (game.phase in listOf(QuizPhase.REVEAL, QuizPhase.RESULTS)) {
+                .put("participating", if (extra != null) player.id in extra.scores else player.id in game.stats)
+                .put("score", if (extra != null) extra.scores[player.id] ?: 0 else if (game.phase == QuizPhase.QUESTION) JSONObject.NULL else game.scores[player.id] ?: 0)
+                .put("answered", if (extra != null) player.id in extra.submitted else player.id in game.answered).apply {
+                    if (extra != null && extra.stage == PartyStage.REVEAL) {
+                        val result = extra.results[player.id]
+                        put("partyResult", result?.let { JSONObject().put("points", it.points).put("message", it.message) } ?: JSONObject.NULL)
+                    }
+                    if (extra == null && game.phase in listOf(QuizPhase.REVEAL, QuizPhase.RESULTS)) {
                         val stat = game.stats[player.id]
                         val result = game.results[player.id]
                         put("correctCount", stat?.correct ?: 0).put("bestStreak", stat?.bestStreak ?: 0)
@@ -210,16 +264,16 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     }
                 })
         }
-        if (game.phase == QuizPhase.RESULTS && recordedGame != game.gameId) {
-            val entry = JSONObject().put("gameId", game.gameId).put("date", System.currentTimeMillis())
-                .put("rounds", game.total).put("players", players)
+        if (phase == "RESULTS" && recordedGame != activeGameId) {
+            val entry = JSONObject().put("gameId", activeGameId).put("date", System.currentTimeMillis())
+                .put("mode", selectedMode).put("rounds", total).put("players", players)
             history.put(entry)
             while (history.length() > 30) history.remove(0)
             runCatching {
                 val temporary = File(historyFile.parentFile, historyFile.name + ".tmp")
                 temporary.writeText(history.toString())
                 check(temporary.renameTo(historyFile))
-            }.onSuccess { recordedGame = game.gameId }
+            }.onSuccess { recordedGame = activeGameId }
                 .onFailure { history.remove(history.length() - 1) }
         }
         val counts = JSONObject()
@@ -230,18 +284,34 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
             counts.put(category, difficulties)
         }
-        return JSONObject().put("gameId", game.gameId).put("paused", game.paused)
+        val choices = JSONArray()
+        extra?.choices?.forEach { choice ->
+            val item = JSONObject().put("id", choice.id).put("text", choice.text)
+            if (extra?.stage == PartyStage.REVEAL) {
+                item.put("truth", choice.truth).put("votes", extra.voteCounts[choice.id] ?: 0)
+                if (extra.mode != PartyMode.SPY) item.put("author", lobby.snapshot().players.firstOrNull { it.id == choice.owner }?.name ?: JSONObject.NULL)
+            }
+            choices.put(item)
+        }
+        val games = JSONArray().put(JSONObject().put("id", "QUIZ").put("title", "Викторина").put("minimum", 2))
+        PartyMode.entries.forEach { games.put(JSONObject().put("id", it.name).put("title", it.title).put("minimum", it.minimum).put("rounds", it.rounds)) }
+        val partyData = extra?.let {
+            JSONObject().put("stage", it.stage.name).put("prompt", it.prompt).put("choices", choices)
+                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE))
+        }
+        return JSONObject().put("mode", selectedMode).put("games", games).put("party", partyData ?: JSONObject.NULL)
+            .put("gameId", activeGameId).put("paused", extra?.paused ?: game.paused)
             .put("category", game.category ?: JSONObject.NULL).put("explanation", game.explanation ?: JSONObject.NULL)
             .put("locked", lobby.locked).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)
             .put("settings", JSONObject().put("rounds", config.rounds).put("seconds", config.seconds)
                 .put("category", config.category).put("difficulty", config.difficulty).put("speedBonus", config.speedBonus)
                 .put("streakBonus", config.streakBonus).put("automatic", config.automatic))
             .put("categories", JSONObject(QuestionBank.categories)).put("counts", counts)
-            .put("history", if (game.phase == QuizPhase.LOBBY) history else JSONArray())
-            .put("type", "state").put("roomId", roomId).put("sequence", ++sequence).put("phase", game.phase.name).put("round", game.round)
-            .put("total", game.total).put("question", game.question ?: JSONObject.NULL)
+            .put("history", if (phase == "LOBBY") history else JSONArray())
+            .put("type", "state").put("roomId", roomId).put("sequence", ++sequence).put("phase", phase).put("round", extra?.round ?: game.round)
+            .put("total", total).put("question", game.question ?: JSONObject.NULL)
             .put("options", JSONArray(game.options)).put("correct", game.correct ?: JSONObject.NULL)
-            .put("remaining", game.remainingMillis).put("players", players).put("code", roomCode)
+            .put("remaining", extra?.remaining ?: game.remainingMillis).put("players", players).put("code", roomCode)
             .put("joinUrl", "http://$address:8080/play")
     }
 

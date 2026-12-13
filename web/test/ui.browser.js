@@ -166,6 +166,21 @@ try {
     if(viewport.width===390)await host.page.screenshot({path:join(output,'mobile-question.png')})
     await host.close()
   }
+  const partyPlayers=basePlayers.map(p=>({...p,answered:false,partyResult:{points:100,message:'Голос учтён'}}))
+  const partyState=(mode,stage,overrides={})=>snapshot(stage==='REVEAL'?'REVEAL':'QUESTION',{
+    mode,players:partyPlayers,party:{stage,prompt:mode==='REACTION'?'Ждите сигнала':'Самый странный подарок на день рождения',timed:!['WAIT','REVEAL'].includes(stage),summary:stage==='REVEAL'?'Результаты голосования':'',choices:['VOTE','REVEAL'].includes(stage)?Array.from({length:mode==='BLUFF'?9:8},(_,i)=>({id:'c'+i,text:'Вариант '+i+' — '.padEnd(10)+'Длинный ответ игрока для проверки отображения',...(stage==='REVEAL'?{author:'Александр Александрович',truth:i===0,votes:2}:{})})):[]},...overrides
+  })
+  const partyTv=await createPage({width:1280,height:720},'/tv',partyState('REACTION','WAIT'))
+  for(const [mode,stages] of [['REACTION',['WAIT','SIGNAL','REVEAL']],['BLUFF',['WRITE','VOTE','REVEAL']],['FUNNY',['WRITE','VOTE','REVEAL']],['SPY',['DISCUSS','VOTE','REVEAL']]]){
+    for(const stage of stages){
+      await partyTv.push(partyState(mode,stage))
+      await partyTv.page.locator('.party-'+stage.toLowerCase()).waitFor()
+      await tvFits(partyTv.page,mode+' '+stage,{width:1280,height:720})
+      assert.equal(await partyTv.page.locator('.secret-card').count(),0)
+      await partyTv.page.screenshot({path:join(output,'party-'+mode.toLowerCase()+'-'+stage.toLowerCase()+'.png')})
+    }
+  }
+  await partyTv.close()
   console.log('TV: 5 viewport sizes × 5 phases; stable DOM; mobile: 3 viewport sizes; settings and form retention.')
 } finally {
   await browser?.close()
