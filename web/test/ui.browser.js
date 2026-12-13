@@ -180,6 +180,20 @@ try {
       await partyTv.page.screenshot({path:join(output,'party-'+mode.toLowerCase()+'-'+stage.toLowerCase()+'.png')})
     }
   }
+  const duelPlayers=partyPlayers.slice(0,2)
+  for(const [mode,stage,data] of [
+    ['AUCTION','BID',{prompt:'Старинные часы',budgets:{p0:500,p1:400}}],
+    ['TERRITORY','CLAIM',{board:Array.from({length:36},(_,i)=>i===0?'p0':i===35?'p1':null),turn:'p0',legalCells:[1,6]}],
+    ['WORD_DUEL','WORDS',{letters:'ПАРУСНИК'}],
+    ['COLOR_TRAP','COLOR',{colorWord:'Красный',ink:'#83b5ff',choices:['Красный','Синий','Зелёный','Жёлтый'].map((text,index)=>({id:String(index),text}))}]
+  ]){
+    const value=partyState(mode,stage,{players:duelPlayers})
+    Object.assign(value.party,data)
+    await partyTv.push(value)
+    await partyTv.page.locator('.party-'+stage.toLowerCase()).waitFor()
+    await tvFits(partyTv.page,mode,{width:1280,height:720})
+    await partyTv.page.screenshot({path:join(output,'duel-'+mode.toLowerCase()+'.png')})
+  }
   await partyTv.close()
   console.log('TV: 5 viewport sizes × 5 phases; stable DOM; mobile: 3 viewport sizes; settings and form retention.')
 } finally {

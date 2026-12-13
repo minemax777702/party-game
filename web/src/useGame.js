@@ -86,7 +86,7 @@ export function useGame(role) {
   async function refreshPrivate() {
     const current = state.value, identity = session.value, scope = privateScope.value
     if (stopped || privateReading || !scope || !identity || role === 'tv' || !current?.party ||
-        !['DISCUSS','VOTE'].includes(current.party.stage) || personal.value?.scope === scope) return
+        !['DISCUSS','VOTE','WORDS'].includes(current.party.stage) || (current.party.stage!=='WORDS' && personal.value?.scope === scope)) return
     privateReading = true
     try {
       const result = await request('/api/command', { action:'private', ...identity })
@@ -120,6 +120,7 @@ export function useGame(role) {
       if (action === 'join') save({ id: result.id, token: result.token })
       if (action === 'leave') save(null)
       if (result.state) apply(result.state)
+      if (action === 'word') refreshPrivate()
       return result
     } catch (failure) {
       if (!silent && !stopped) error.value = failure.name === 'AbortError' ? 'Нет ответа от сервера' : failure.message

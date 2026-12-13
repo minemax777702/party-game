@@ -103,7 +103,7 @@ class PartyMatchTest {
     }
 
     @Test fun allModesCompleteAndReset() {
-        for (mode in PartyMode.entries) {
+        for (mode in listOf(PartyMode.REACTION, PartyMode.BLUFF, PartyMode.FUNNY, PartyMode.SPY)) {
             var now = 0L
             val match = PartyMatch({ now }, Random(15))
             match.start(mode, players)

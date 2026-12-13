@@ -307,3 +307,27 @@ img,svg{display:block}
 .television .party-choice-text{font-size:15px}
 .television .party-choice-text small{font-size:11px;line-height:1.1}
 .television .party-summary{font-size:16px;flex:none}
+
+.territory-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;width:100%;max-width:330px;align-self:center}
+.territory-cell{display:grid;place-items:center;aspect-ratio:1;min-width:0;background:#252b39;border:1px solid #414958;border-radius:8px;color:#a9b0c1;padding:0}
+.territory-cell.first,.territory-legend .first{background:#243a58;border-color:#79a9ed;color:#93c5fd}
+.territory-cell.second,.territory-legend .second{background:#473b27;border-color:#bfa16b;color:#fcd58a}
+.territory-cell.legal{border-color:#b7c2d5}
+.cell-dot{width:7px;height:7px;background:#a9b0c1;border-radius:50%}
+.territory-legend{display:flex;flex-wrap:wrap;gap:8px;font-size:13px}
+.territory-legend span{background:var(--surface);border:1px solid var(--stroke);border-radius:8px;padding:8px}
+.auction-lot{display:grid;place-items:center;gap:18px;flex:1;min-height:100px;padding:20px;text-align:center;background:var(--surface);border-radius:15px;color:var(--accent)}
+.duel-letters{display:flex;justify-content:center;gap:5px;flex-wrap:wrap}
+.duel-letters span{display:grid;place-items:center;width:34px;height:42px;border-radius:9px;background:var(--surface);font-size:23px;font-weight:800}
+.word-list{display:flex;gap:6px;flex-wrap:wrap}
+.word-list span{padding:5px 8px;border-radius:8px;background:#243a58;color:var(--pending);font-size:13px}
+.color-word{display:grid;place-items:center;min-height:120px;flex:1;font-size:clamp(34px,7vw,72px);font-weight:850;text-transform:uppercase;text-align:center;line-height:1.05}
+.color-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+.color-choices .party-choice{justify-content:center}
+.television .territory-grid{max-width:390px;grid-template-rows:repeat(6,minmax(0,1fr));flex:1;min-height:0}
+.television .territory-cell{aspect-ratio:auto;min-height:0}
+.television .territory-legend{flex:none}
+.television .duel-letters{flex:1;align-items:center}
+.television .duel-letters span{width:66px;height:80px;font-size:40px}
+.television .color-word{font-size:76px}
+.television .color-choices{flex:none;grid-auto-rows:58px}

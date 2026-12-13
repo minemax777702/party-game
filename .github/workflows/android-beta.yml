@@ -65,7 +65,7 @@ jobs:
             cp android/host/build/outputs/apk/debug/*.apk party-game.apk
             echo "::warning::No persistent signing key configured. APK may require a clean install."
           fi
-          python3 -c 'import json, hashlib, os; from pathlib import Path; p=Path("party-game.apk"); print(json.dumps({"versionCode":100+int(os.environ["GITHUB_RUN_NUMBER"]),"versionName":"0.5.0","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"signedForUpdates":bool(os.environ.get("KEYSTORE_BASE64"))}))' > update.json
+          python3 -c 'import json, hashlib, os; from pathlib import Path; p=Path("party-game.apk"); print(json.dumps({"versionCode":100+int(os.environ["GITHUB_RUN_NUMBER"]),"versionName":"0.6.0","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"signedForUpdates":bool(os.environ.get("KEYSTORE_BASE64"))}))' > update.json
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/party-game.jks"
