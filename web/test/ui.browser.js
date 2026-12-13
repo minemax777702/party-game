@@ -182,9 +182,9 @@ try {
   }
   const duelPlayers=partyPlayers.slice(0,2)
   for(const [mode,stage,data] of [
-    ['AUCTION','BID',{prompt:'Старинные часы',budgets:{p0:500,p1:400}}],
+    ['AUCTION','BID',{prompt:'Старинные часы',budgets:{p0:500,p1:400},estimate:'100–149',accounts:{p0:{cash:500,assets:0,balance:500,purchases:[]},p1:{cash:400,assets:150,balance:550,purchases:[{round:1,title:'Монета',price:100,value:150}]}}}],
     ['TERRITORY','CLAIM',{board:Array.from({length:36},(_,i)=>i===0?'p0':i===35?'p1':null),turn:'p0',legalCells:[1,6]}],
-    ['WORD_DUEL','WORDS',{letters:'ПАРУСНИК'}],
+    ['WORD_DUEL','WORDS',{letters:'ДЕЛОПРОИЗВОДСТВО'}],
     ['COLOR_TRAP','COLOR',{colorWord:'Красный',ink:'#83b5ff',choices:['Красный','Синий','Зелёный','Жёлтый'].map((text,index)=>({id:String(index),text}))}]
   ]){
     const value=partyState(mode,stage,{players:duelPlayers})

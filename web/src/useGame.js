@@ -83,20 +83,27 @@ export function useGame(role) {
   }
 
   const privateScope = computed(() => privateKey(state.value, session.value?.id))
+  function applyPersonal(result) {
+    const current = state.value, scope = privateScope.value
+    if (stopped || !result || !scope || result.roomId !== current?.roomId || result.gameId !== current.gameId ||
+        result.round !== current.round || result.stage !== current.party?.stage) return
+    const previous = personal.value
+    if (previous?.scope === scope && (previous.words?.length || 0) > (result.words?.length || 0)) return
+    if (previous?.scope === scope && JSON.stringify(previous) === JSON.stringify({...result,scope})) return
+    personal.value = { ...result, scope }
+  }
   async function refreshPrivate() {
     const current = state.value, identity = session.value, scope = privateScope.value
     if (stopped || privateReading || !scope || !identity || role === 'tv' || !current?.party ||
-        !['DISCUSS','VOTE','WORDS'].includes(current.party.stage) || (current.party.stage!=='WORDS' && personal.value?.scope === scope)) return
+        !(['DISCUSS','VOTE','WORDS'].includes(current.party.stage) || (current.mode==='WORD_DUEL' && current.party.stage==='REVEAL')) ||
+        (current.party.stage!=='WORDS' && personal.value?.scope === scope)) return
     privateReading = true
     try {
       const result = await request('/api/command', { action:'private', ...identity })
-      if (!stopped && scope === privateScope.value && result.roomId === current.roomId &&
-          result.gameId === current.gameId && result.round === current.round && result.stage === current.party.stage) {
-        personal.value = { ...result, scope }
-      }
+      if (scope === privateScope.value) applyPersonal(result)
     } catch {} finally { privateReading = false }
   }
-  watch(privateScope, () => { personal.value = null; refreshPrivate() })
+  watch(privateScope, scope => { if (personal.value?.scope !== scope) personal.value = null; refreshPrivate() })
 
   async function refresh() {
     if (reading || stopped) return
@@ -120,7 +127,8 @@ export function useGame(role) {
       if (action === 'join') save({ id: result.id, token: result.token })
       if (action === 'leave') save(null)
       if (result.state) apply(result.state)
-      if (action === 'word') refreshPrivate()
+      if (result.personal) applyPersonal(result.personal)
+      else if (action === 'word') refreshPrivate()
       return result
     } catch (failure) {
       if (!silent && !stopped) error.value = failure.name === 'AbortError' ? 'Нет ответа от сервера' : failure.message

@@ -25,13 +25,16 @@ data class PartyCheckpoint(
     val taps: Map<String, Long>, val choices: List<PartyChoice>, val spy: String?,
     val results: Map<String, PartyRoundResult>, val summary: String
 ) : Serializable
+data class AuctionPurchase(val round: Int, val title: String, val price: Int, val value: Int)
+data class AuctionAccount(val cash: Int, val assets: Int, val balance: Int, val purchases: List<AuctionPurchase>)
 data class PartyView(
     val mode: PartyMode, val gameId: String, val round: Int, val stage: PartyStage,
     val remaining: Long, val paused: Boolean, val prompt: String, val choices: List<PartyChoice>,
     val scores: Map<String, Int>, val submitted: Set<String>, val results: Map<String, PartyRoundResult>,
     val summary: String, val voteCounts: Map<String, Int>, val board: List<String?> = emptyList(),
     val turn: String? = null, val legalCells: List<Int> = emptyList(), val budgets: Map<String, Int> = emptyMap(),
-    val colorWord: String? = null, val ink: String? = null, val letters: String? = null
+    val colorWord: String? = null, val ink: String? = null, val letters: String? = null,
+    val accounts: Map<String, AuctionAccount> = emptyMap(), val estimate: String? = null
 )
 data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList())
 
@@ -53,6 +56,14 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     private var results = linkedMapOf<String, PartyRoundResult>()
     private var summary = ""
     val active: Boolean get() = mode != null
+    var wordSeconds: Int = 45
+        private set
+
+    fun configureWordSeconds(seconds: Int) {
+        check(!active) { "Изменить время можно только в лобби" }
+        require(seconds in listOf(30, 45, 60, 90, 120, 180)) { "Недопустимое время раунда" }
+        wordSeconds = seconds
+    }
 
     fun start(selected: PartyMode, participants: Map<String, String>) {
         check(!active)
@@ -68,11 +79,11 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyMode.FUNNY -> PartyPrompts.funny.size
             PartyMode.SPY -> PartyPrompts.locations.size
             PartyMode.AUCTION -> DuelContent.lots.size
-            PartyMode.WORD_DUEL -> DuelContent.words.size
+            PartyMode.WORD_DUEL -> DuelContent.wordDeck.size
             PartyMode.COLOR_TRAP -> 12
             PartyMode.TERRITORY, PartyMode.REACTION -> selected.rounds
         }
-        deck = (0 until size).shuffled(random).take(selected.rounds)
+        deck = (if (selected == PartyMode.WORD_DUEL) DuelContent.wordDeck else (0 until size).toList()).shuffled(random).take(selected.rounds)
         if (selected == PartyMode.TERRITORY) {
             entries["0"] = players.keys.first()
             entries["35"] = players.keys.last()
@@ -92,7 +103,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
                 transition(PartyStage.DISCUSS, 120_000)
             }
             PartyMode.AUCTION -> transition(PartyStage.BID, 20_000)
-            PartyMode.WORD_DUEL -> transition(PartyStage.WORDS, 45_000)
+            PartyMode.WORD_DUEL -> transition(PartyStage.WORDS, wordSeconds * 1000L)
             PartyMode.COLOR_TRAP -> {
                 val index = deck[round - 1]
                 choices = DuelContent.colors.mapIndexed { i, color -> PartyChoice(i.toString(), color, truth = i == index % 4) }.shuffled(random)
@@ -157,6 +168,19 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     private fun budget(id: String): Int = 500 - (taps[id] ?: 0L).toInt()
 
+    // The existing checkpoint stores cumulative spend and profit; ledger keys retain
+    // individual purchases without changing the serialized checkpoint class.
+    private fun auctionAccount(id: String): AuctionAccount {
+        val spent = (taps[id] ?: 0L).toInt()
+        val assets = spent + scores.getValue(id)
+        val purchases = deck.mapIndexedNotNull { index, lotIndex ->
+            val price = taps["lot:${index + 1}:$id"]?.toInt() ?: return@mapIndexedNotNull null
+            val lot = DuelContent.lots[lotIndex]
+            AuctionPurchase(index + 1, lot.first, price, lot.second)
+        }
+        return AuctionAccount(budget(id), assets, budget(id) + assets, purchases)
+    }
+
     fun bid(player: String, match: String, currentRound: Int, amount: Int) {
         validate(player, match, currentRound)
         check(stage == PartyStage.BID && player !in entries)
@@ -173,11 +197,14 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         val winner = winners.singleOrNull()
         for (id in players.keys) {
             val won = id == winner
-            if (won) taps[id] = (taps[id] ?: 0L) + highest
+            if (won) {
+                taps[id] = (taps[id] ?: 0L) + highest
+                taps["lot:$round:$id"] = highest.toLong()
+            }
             award(id, if (won) lot.second - highest else 0,
                 "Ставка: ${bids.getValue(id)} · " + if (won) "Лот получен" else "Лот не получен")
         }
-        summary = "Ценность: ${lot.second}. " + (winner?.let { "Победитель: ${players.getValue(it)}" } ?: "Лот не продан")
+        summary = "Оценка: ${lot.second}. " + (winner?.let { "${players.getValue(it)} купил за $highest" } ?: "Лот не продан")
         transition(PartyStage.REVEAL)
     }
 
@@ -222,7 +249,11 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         check(stage == PartyStage.WORDS && player !in votes)
         val text = input.trim().lowercase(java.util.Locale.ROOT).replace('ё','е')
         val puzzle = DuelContent.words[deck[round - 1]]
-        require(text in puzzle.second && text !in wordList(player)) { "Слово не найдено или уже введено" }
+        require(text.length in 3..puzzle.first.length && text.all { it in 'а'..'я' }) { "Введите слово из русских букв, не короче трёх символов" }
+        require(text !in wordList(player)) { "Вы уже ввели это слово" }
+        val available = puzzle.first.lowercase(java.util.Locale.ROOT).replace('ё', 'е').groupingBy { it }.eachCount()
+        require(text.groupingBy { it }.eachCount().all { (letter, count) -> count <= (available[letter] ?: 0) }) { "В исходном слове недостаточно таких букв" }
+        require(text in puzzle.second) { "Слово не найдено в словаре" }
         entries[player] = (wordList(player) + text).joinToString("|")
     }
 
@@ -410,7 +441,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
                 PartyStage.REVEAL -> choices
                 PartyStage.VOTE, PartyStage.COLOR -> choices.map { it.copy(owner = null, truth = false) }
                 else -> emptyList()
-            }, scores.toMap(), submitted.toSet(), if (stage == PartyStage.REVEAL) results.toMap() else emptyMap(), summary,
+            }, if (current == PartyMode.AUCTION) players.keys.associateWith { auctionAccount(it).balance } else scores.toMap(), submitted.toSet(), if (stage == PartyStage.REVEAL) results.toMap() else emptyMap(), summary,
             if (stage == PartyStage.REVEAL && current in listOf(PartyMode.BLUFF, PartyMode.FUNNY, PartyMode.SPY)) votes.values.groupingBy { it }.eachCount() else emptyMap(),
             if (current == PartyMode.TERRITORY) (0..35).map { entries[it.toString()] } else emptyList(),
             if (stage == PartyStage.CLAIM) turnPlayer() else null,
@@ -418,7 +449,12 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             if (current == PartyMode.AUCTION) players.keys.associateWith { budget(it) } else emptyMap(),
             if (current == PartyMode.COLOR_TRAP) DuelContent.colors[(deck[round - 1] / 4 + deck[round - 1] % 4 + 1) % 4] else null,
             if (current == PartyMode.COLOR_TRAP) DuelContent.inks[deck[round - 1] % 4] else null,
-            if (current == PartyMode.WORD_DUEL) DuelContent.words[deck[round - 1]].first else null)
+            if (current == PartyMode.WORD_DUEL) DuelContent.words[deck[round - 1]].first else null,
+            if (current == PartyMode.AUCTION) players.keys.associateWith { auctionAccount(it) } else emptyMap(),
+            if (current == PartyMode.AUCTION && stage == PartyStage.BID) {
+                val lower = DuelContent.lots[deck[round - 1]].second / 50 * 50
+                "$lower–${lower + 49}"
+            } else null)
     }
 
     fun privateView(player: String): PartyPrivate? {

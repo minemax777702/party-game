@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { rank } from '../state.js'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
-const props=defineProps({players:{type:Array,default:()=>[]}})
+const props=defineProps({players:{type:Array,default:()=>[]},unit:{type:String,default:'очков'}})
 const ranked=computed(()=>rank(props.players.filter(p=>p.participating)))
 const winners=computed(()=>{
   const top=ranked.value.slice(0,3)
@@ -18,7 +18,7 @@ const streak=computed(()=>[...ranked.value].sort((a,b)=>b.bestStreak-a.bestStrea
     <div class="podium-grid">
       <div v-for="(player,index) in winners" :key="player?.id || 'empty-'+index" class="podium-slot">
         <template v-if="player">
-          <Avatar :value="player.avatar" :name="player.name"/><strong class="podium-name">{{player.name}}</strong><span class="podium-score">{{player.score}} <small>очков</small></span>
+          <Avatar :value="player.avatar" :name="player.name"/><strong class="podium-name">{{player.name}}</strong><span class="podium-score">{{player.score}} <small>{{unit}}</small></span>
           <div class="podium-step" :class="'rank-'+Math.min(3,player.rank)"><Icon v-if="player.rank===1" name="crown" size="25"/><span>{{player.rank}}</span></div>
         </template>
       </div>

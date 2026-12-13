@@ -10,7 +10,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = providers.environmentVariable("PARTY_VERSION_CODE").orNull?.toInt() ?: 4
-        versionName = "0.6.0"
+        versionName = "0.6.1"
     }
     val signingPath = providers.environmentVariable("PARTY_SIGNING_FILE").orNull
     if (signingPath != null) {
@@ -27,6 +27,7 @@ android {
     sourceSets {
         getByName("main").java.srcDirs("../lobby/src/main/kotlin", "../game-engine/src/main/kotlin", "../server/src/main/kotlin")
         getByName("main").assets.srcDir("../../web/dist")
+        getByName("main").java.srcDir(layout.buildDirectory.dir("generated/wordDictionary"))
         getByName("test").java.srcDirs("../lobby/src/test/kotlin", "../game-engine/src/test/kotlin")
     }
     compileOptions {
@@ -56,4 +57,15 @@ val buildWeb by tasks.registering(Exec::class) {
     inputs.file(webDirectory.file("index.html"))
     outputs.dir(webDirectory.dir("dist"))
 }
-tasks.named("preBuild") { dependsOn(buildWeb) }
+val dictionaryOutput = layout.buildDirectory.file("generated/wordDictionary/GeneratedWordDictionary.kt")
+val generateWordDictionary by tasks.registering(Exec::class) {
+    workingDir(webDirectory.asFile)
+    commandLine("node", "scripts/generate-word-dictionary.js", dictionaryOutput.get().asFile.absolutePath)
+    inputs.files(webDirectory.file("scripts/generate-word-dictionary.js"),
+        webDirectory.file("scripts/word-dictionary.js"), webDirectory.file("scripts/word-sources.json"))
+    outputs.file(dictionaryOutput)
+}
+tasks.named("preBuild") { dependsOn(buildWeb, generateWordDictionary) }
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    dependsOn(generateWordDictionary)
+}

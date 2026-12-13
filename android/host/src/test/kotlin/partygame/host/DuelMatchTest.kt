@@ -16,14 +16,24 @@ class DuelMatchTest {
         game.bid("a", id, 1, 90)
         assertTrue(game.view()!!.results.isEmpty())
         assertEquals(500, game.view()!!.budgets["a"])
+        assertEquals(500, game.view()!!.scores["a"])
+        assertTrue(game.view()!!.accounts.getValue("a").purchases.isEmpty())
         game.bid("b", id, 1, 80)
         assertEquals(410, game.view()!!.budgets["a"])
         assertEquals(500, game.view()!!.budgets["b"])
+        val account = game.view()!!.accounts.getValue("a")
+        assertEquals(90, account.purchases.single().price)
+        assertEquals(account.purchases.single().value, account.assets)
+        assertEquals(410 + account.assets, account.balance)
+        assertEquals(account.balance, game.view()!!.scores["a"])
         game.next()
         game.bid("a", id, 2, 50)
         game.bid("b", id, 2, 50)
         assertEquals(410, game.view()!!.budgets["a"])
         assertEquals(500, game.view()!!.budgets["b"])
+        val restored = PartyMatch({ 0L })
+        restored.restore(game.checkpoint()!!)
+        assertEquals(account, restored.view()!!.accounts.getValue("a"))
     }
 
     @Test fun territoryEnforcesTurnAndAdjacency() {
@@ -48,7 +58,10 @@ class DuelMatchTest {
 
     @Test fun wordsRejectUnknownAndDuplicate() {
         val game = PartyMatch({ 0L }, Random(4))
+        game.configureWordSeconds(120)
         game.start(PartyMode.WORD_DUEL, players)
+        assertEquals(120000L, game.view()!!.remaining)
+        assertTrue(game.view()!!.letters!!.length >= 10)
         val id = game.view()!!.gameId
         val puzzle = DuelContent.words.single { it.first == game.view()!!.letters }
         val word = puzzle.second.first()
