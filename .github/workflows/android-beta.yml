@@ -4,7 +4,10 @@ on:
     branches: [beta]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: party-game-beta
+  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -28,6 +31,7 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm test
+          npm run build
       - name: Build APK and run JVM tests
         run: gradle :app:assembleDebug :app:testDebugUnitTest --stacktrace
       - name: Upload installable APK
@@ -36,3 +40,14 @@ jobs:
           name: party-game-beta-apk
           path: android/host/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Publish direct APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/host/build/outputs/apk/debug/*.apk party-game.apk
+          TAG="beta-${GITHUB_RUN_NUMBER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" party-game.apk --clobber
+          else
+            gh release create "$TAG" party-game.apk --target "$GITHUB_SHA" --prerelease --title "Party Game Beta #${GITHUB_RUN_NUMBER}" --notes "Android beta build from commit $GITHUB_SHA"
+          fi
