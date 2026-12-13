@@ -10,10 +10,10 @@ import Avatar from '../components/Avatar.vue'
 import Icon from '../components/Icon.vue'
 import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
-import { rank } from '../state.js'
+import { rank, invitationCode } from '../state.js'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean})
 const emit=defineEmits(['command'])
-const name=ref(''),code=ref(''),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
+const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
 try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Number(localStorage.getItem('party-avatar'))||0}catch{}
 const ready=computed(()=>!props.pending&&props.online)
 const participants=computed(()=>props.state.players.filter(p=>p.participating))
@@ -77,7 +77,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset'].includ
           <UiButton v-if="state.phase==='QUESTION'" icon="skip" :disabled="!ready" @click="send('skip')">Пропустить</UiButton>
           <UiButton v-else-if="state.phase==='REVEAL'" variant="primary" icon="arrow" :disabled="!ready||state.paused" @click="send('next')">{{state.round===state.total?'Итоги':'Далее'}}</UiButton>
           <UiButton variant="icon" icon="music" label="Музыка" @click="open('music')"/>
-          <UiButton variant="icon" icon="stop" label="Завершить игру" @click="open('reset')"/>
+          <UiButton variant="icon" class="end-game-button" icon="stop" label="Завершить игру" @click="open('reset')"/>
         </div>
       </template>
       <section v-if="state.phase==='REVEAL'" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="state.phase" :self="me.id"/></section>

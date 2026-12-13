@@ -25,7 +25,7 @@ const names=['Александр Александрович','Екатерина
 const basePlayers=names.map((name,index)=>({
   id:'p'+index,name,host:index===0,connected:index!==6,avatar:index,participating:true,
   score:1000-index*100,answered:index%2===0,correctCount:8-index,bestStreak:3,fastest:750+index*100,
-  result:{correct:index%2===0,option:index%4,points:100,millis:1500}
+  result:index>=6?null:{correct:index%2===0,option:index%4,points:index%2===0?100:0,millis:1500}
 }))
 const settings={rounds:15,seconds:20,category:'all',difficulty:'mixed',speedBonus:true,streakBonus:true,automatic:true}
 const categories={all:'Все категории',science:'Наука'}
@@ -38,7 +38,7 @@ function snapshot(phase,overrides={}){
     category:'science',question:'Какой из перечисленных химических элементов используется в производстве жаропрочных сплавов?',
     options:['Вольфрам','Молибден','Углерод','Железо'],correct:phase==='REVEAL'?0:null,
     explanation:phase==='REVEAL'?'Вольфрам обладает очень высокой температурой плавления и используется для создания жаропрочных сплавов.':null,
-    players:basePlayers.map(p=>({...p,score:phase==='QUESTION'?null:p.score,answered:phase==='LOBBY'?false:p.answered})),
+    players:basePlayers.map(p=>({...p,score:phase==='QUESTION'?null:p.score,answered:phase==='LOBBY'?false:p.answered,result:phase==='REVEAL'?p.result:null})),
     code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[],...overrides
   }
 }
@@ -98,6 +98,13 @@ try {
         return !!document.querySelector('.question-panel')&&!document.querySelector('.answer.correct')
       },phase)
       await tvFits(tv.page,phase,viewport)
+      if(phase==='LOBBY') assert.equal(await tv.page.locator('.qr img').evaluate(el=>el.clientWidth),280)
+      if(phase==='QUESTION') assert.equal(await tv.page.locator('.outcome-icon').count(),0)
+      if(phase==='REVEAL') {
+        assert.equal(await tv.page.locator('.player.outcome-correct').count(),3)
+        assert.equal(await tv.page.locator('.player.outcome-incorrect').count(),3)
+        assert.equal(await tv.page.locator('.player.outcome-missed').count(),2)
+      }
       if(viewport.width===1280&&viewport.height===720)await tv.page.screenshot({path:join(output,'tv-'+phase.toLowerCase()+'.png')})
     }
     await tv.push(snapshot('QUESTION'))
@@ -112,9 +119,9 @@ try {
     await tv.close()
   }
   for(const viewport of [{width:320,height:640},{width:390,height:844},{width:430,height:932}]){
-    const client=await createPage(viewport,'/play',snapshot('LOBBY'))
+    const client=await createPage(viewport,'/play?code=4827',snapshot('LOBBY'))
     await client.page.getByPlaceholder('Например, Алексей').fill('Иван')
-    await client.page.getByPlaceholder('0000').fill('4827')
+    assert.equal(await client.page.getByPlaceholder('0000').inputValue(),'4827')
     await client.page.getByRole('button',{name:'Аватар 4'}).click()
     await client.push(snapshot('LOBBY',{remaining:0}))
     await client.page.waitForTimeout(200)
@@ -140,6 +147,11 @@ try {
     await host.page.locator('.question-panel').waitFor()
     await noHorizontalOverflow(host.page)
     assert.equal(await host.page.locator('button.answer').count(),4)
+    const end=host.page.getByRole('button',{name:'Завершить игру',exact:true})
+    assert.equal(await end.locator('svg path').count(),2)
+    await end.click()
+    await host.page.getByRole('dialog',{name:'Завершить игру?'}).waitFor()
+    await host.page.getByRole('button',{name:'Отмена',exact:true}).click()
     if(viewport.width===390)await host.page.screenshot({path:join(output,'mobile-question.png')})
     await host.close()
   }

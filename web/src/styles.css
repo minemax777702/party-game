@@ -195,9 +195,9 @@ img,svg{display:block}
 .television .panel-heading h2{font-size:24px}
 .tv-welcome{display:flex;flex-direction:column;justify-content:space-between;gap:18px}
 .tv-welcome-heading{min-height:0}
-.tv-welcome-heading h1{font-size:58px;line-height:1.02;margin:12px 0 10px}
-.tv-welcome-heading p{font-size:20px;color:var(--muted);max-width:470px}
-.tv-welcome .room-info{background:#242a38;border:1px solid var(--stroke);border-radius:20px;padding:20px}
+.tv-welcome-heading h1{font-size:52px;line-height:1.02;margin:8px 0 8px}
+.tv-welcome-heading p{font-size:18px;color:var(--muted);max-width:470px}
+.tv-welcome .room-info{background:#242a38;border:1px solid var(--stroke);border-radius:20px;padding:16px}
 .tv-welcome .room-code{font-size:64px;margin:6px 0 14px}
 .tv-welcome .room-address strong{font-size:18px}
 .television .eyebrow{font-size:13px}
@@ -246,3 +246,21 @@ img,svg{display:block}
 @media(min-width:650px){body:not(.tv-mode) .modal-backdrop{align-items:center}}
 @media(max-width:350px){.shell{padding-left:12px;padding-right:12px}.panel{padding:14px}.avatar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.game-controls .app-icon{width:16px;height:16px}.game-controls>.ui-button:not(.ui-button--icon){font-size:11px}.brand strong{font-size:19px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+/* Round outcomes are visible only after the server reveals the answer. */
+.player.outcome-correct{border-color:#63834b;background:#283a2b}
+.player.outcome-incorrect{border-color:#805157;background:#382c33}
+.player.outcome-missed{border-color:#454c5a}
+.outcome-correct .outcome-label,.outcome-correct .outcome-icon,.outcome-correct .round-points{color:var(--accent)}
+.outcome-incorrect .outcome-label,.outcome-incorrect .outcome-icon{color:var(--danger)}
+.outcome-missed .outcome-label,.outcome-missed .outcome-icon{color:var(--muted)}
+.outcome-icon{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:8px;background:#11131b66}
+.player-points{min-width:42px}
+.end-game-button{color:var(--danger);background:#382c33;border-color:#805157}
+.tv-welcome .qr{padding:10px;border-radius:16px}
+.tv-welcome .qr img{width:280px;height:280px;max-width:none;image-rendering:pixelated}
+.room-scan-hint{display:block;color:var(--accent);margin-top:12px;font-size:13px}
+.tv-welcome .room-scan-hint{font-size:15px}
+.tv-roster .outcome-label{font-size:12px}
+.tv-roster .outcome-icon{width:25px;height:25px}
+.tv-roster .player-points{min-width:54px}

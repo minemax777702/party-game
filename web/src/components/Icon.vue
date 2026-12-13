@@ -33,7 +33,7 @@ const paths = {
   more: ['M5 12h.01M12 12h.01M19 12h.01'],
   info: ['M12 10v6m0-9h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z'],
   music: ['M9 18V5l11-2v13M9 18c0 3-6 3-6 0s6-3 6 0Zm11-2c0 3-6 3-6 0s6-3 6 0ZM9 9l11-2'],
-  stop: ['M6 6h12v12H6z']
+  stop: ['M8 3H16L21 8V16L16 21H8L3 16V8Z','M9 9H15V15H9Z']
 }
 const drawing = computed(() => paths[props.name] || paths.info)
 </script>

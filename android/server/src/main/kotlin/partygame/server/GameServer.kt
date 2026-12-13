@@ -3,8 +3,6 @@ package partygame.server
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.os.SystemClock
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import fi.iki.elonen.NanoHTTPD
 import org.java_websocket.WebSocket
 import org.java_websocket.handshake.ClientHandshake
@@ -260,14 +258,16 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     private fun qr(): Response {
-        val matrix = QRCodeWriter().encode("http://$address:8080/play", BarcodeFormat.QR_CODE, 256, 256)
-        val pixels = IntArray(256 * 256) { index -> if (matrix[index % 256, index / 256]) 0xff000000.toInt() else 0xffffffff.toInt() }
-        val bitmap = Bitmap.createBitmap(pixels, 256, 256, Bitmap.Config.ARGB_8888)
+        val matrix = RoomInvitation.matrix(address, roomCode)
+        val pixels = IntArray(matrix.width * matrix.height) { index -> if (matrix[index % matrix.width, index / matrix.width]) 0xff000000.toInt() else 0xffffffff.toInt() }
+        val bitmap = Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
         val stream = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
         bitmap.recycle()
         val bytes = stream.toByteArray()
-        return newFixedLengthResponse(Response.Status.OK, "image/png", ByteArrayInputStream(bytes), bytes.size.toLong())
+        return newFixedLengthResponse(Response.Status.OK, "image/png", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
+            addHeader("Cache-Control", "no-store")
+        }
     }
 
     private fun json(body: JSONObject, status: Response.Status = Response.Status.OK): Response =

@@ -30,3 +30,14 @@ export function rank(players) {
   const sorted = [...players].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
   return sorted.map(player => ({ ...player, rank: sorted.findIndex(item => item.score === player.score) + 1 }))
 }
+
+export function invitationCode(search) {
+  const code = new URLSearchParams(search).get('code') || ''
+  return /^[0-9]{4}$/.test(code) ? code : ''
+}
+
+export function answerOutcome(player, phase) {
+  if (phase !== 'REVEAL' || !player.participating) return null
+  if (!player.result) return 'missed'
+  return player.result.correct === true ? 'correct' : 'incorrect'
+}
