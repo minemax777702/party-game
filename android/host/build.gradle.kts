@@ -9,8 +9,8 @@ android {
         applicationId = "partygame.host"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
     }
     sourceSets {
         getByName("main").java.srcDirs("../lobby/src/main/kotlin", "../game-engine/src/main/kotlin", "../server/src/main/kotlin")
@@ -37,6 +37,8 @@ val buildWeb by tasks.registering(Exec::class) {
     inputs.dir(webDirectory.dir("src"))
     inputs.file(webDirectory.file("package.json"))
     inputs.file(webDirectory.file("vite.config.js"))
+    inputs.file(webDirectory.file("tailwind.config.js"))
+    inputs.file(webDirectory.file("postcss.config.js"))
     inputs.file(webDirectory.file("index.html"))
     outputs.dir(webDirectory.dir("dist"))
 }
