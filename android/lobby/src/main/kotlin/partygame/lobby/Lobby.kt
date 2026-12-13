@@ -1,0 +1,109 @@
+package partygame.lobby
+
+import java.security.SecureRandom
+import java.util.UUID
+
+enum class LobbyPhase { WAITING, PLAYING }
+
+data class Player(val id: String, val name: String, val isHost: Boolean, val connected: Boolean)
+data class LobbySnapshot(val phase: LobbyPhase, val players: List<Player>, val revision: Long)
+data class PlayerSession(val playerId: String, val token: String)
+
+class Lobby(hostName: String, private val capacity: Int = 8) {
+    private data class Member(var player: Player, val token: String)
+
+    private val random = SecureRandom()
+    private val members = linkedMapOf<String, Member>()
+    private var phase = LobbyPhase.WAITING
+    private var revision = 0L
+
+    val hostSession: PlayerSession
+
+    init {
+        require(capacity in 2..32)
+        hostSession = addMember(validateName(hostName), true)
+    }
+
+    @Synchronized
+    fun join(name: String): PlayerSession {
+        check(phase == LobbyPhase.WAITING) { "Game already started" }
+        check(members.size < capacity) { "Lobby is full" }
+        val normalized = validateName(name)
+        require(members.values.none { it.player.name.equals(normalized, ignoreCase = true) }) {
+            "Name already taken"
+        }
+        return addMember(normalized, false)
+    }
+
+    @Synchronized
+    fun reconnect(session: PlayerSession): LobbySnapshot {
+        val member = authenticate(session)
+        if (!member.player.connected) {
+            member.player = member.player.copy(connected = true)
+            revision++
+        }
+        return snapshot()
+    }
+
+    @Synchronized
+    fun disconnect(session: PlayerSession): LobbySnapshot {
+        val member = authenticate(session)
+        if (member.player.connected) {
+            member.player = member.player.copy(connected = false)
+            revision++
+        }
+        return snapshot()
+    }
+
+    @Synchronized
+    fun leave(session: PlayerSession): LobbySnapshot {
+        val member = authenticate(session)
+        check(!member.player.isHost) { "Host cannot leave its own lobby" }
+        check(phase == LobbyPhase.WAITING) { "Cannot leave during a game" }
+        members.remove(session.playerId)
+        revision++
+        return snapshot()
+    }
+
+    @Synchronized
+    fun start(session: PlayerSession): LobbySnapshot {
+        check(authenticate(session).player.isHost) { "Host permission required" }
+        check(phase == LobbyPhase.WAITING) { "Game already started" }
+        check(members.values.count { it.player.connected } >= 2) { "At least two connected players required" }
+        phase = LobbyPhase.PLAYING
+        revision++
+        return snapshot()
+    }
+
+    @Synchronized
+    fun finish(session: PlayerSession): LobbySnapshot {
+        check(authenticate(session).player.isHost) { "Host permission required" }
+        check(phase == LobbyPhase.PLAYING) { "Game not started" }
+        phase = LobbyPhase.WAITING
+        revision++
+        return snapshot()
+    }
+
+    @Synchronized
+    fun snapshot(): LobbySnapshot = LobbySnapshot(phase, members.values.map { it.player }, revision)
+
+    private fun authenticate(session: PlayerSession): Member {
+        val member = members[session.playerId]
+        require(member != null && member.token == session.token) { "Invalid session" }
+        return member
+    }
+
+    private fun addMember(name: String, isHost: Boolean): PlayerSession {
+        val id = UUID.randomUUID().toString()
+        val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        members[id] = Member(Player(id, name, isHost, true), token)
+        revision++
+        return PlayerSession(id, token)
+    }
+
+    private fun validateName(name: String): String {
+        val normalized = name.trim()
+        require(normalized.length in 1..24 && normalized.none { it.isISOControl() }) { "Invalid name" }
+        return normalized
+    }
+}
