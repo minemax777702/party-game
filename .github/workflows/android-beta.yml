@@ -11,6 +11,8 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      PARTY_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -33,21 +35,41 @@ jobs:
           npm test
           npm run build
       - name: Build APK and run JVM tests
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --stacktrace
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PARTY_KEYSTORE_BASE64 }}
+          PARTY_SIGNING_PASSWORD: ${{ secrets.PARTY_KEYSTORE_PASSWORD }}
+          PARTY_SIGNING_ALIAS: ${{ secrets.PARTY_KEY_ALIAS }}
+          PARTY_SIGNING_KEY_PASSWORD: ${{ secrets.PARTY_KEY_PASSWORD }}
+        run: |
+          export PARTY_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            umask 077
+            export PARTY_SIGNING_FILE="$RUNNER_TEMP/party-game.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PARTY_SIGNING_FILE"
+            gradle :app:assembleRelease :app:testDebugUnitTest --stacktrace
+            cp android/host/build/outputs/apk/release/*.apk party-game.apk
+          else
+            gradle :app:assembleDebug :app:testDebugUnitTest --stacktrace
+            cp android/host/build/outputs/apk/debug/*.apk party-game.apk
+            echo "::warning::No persistent signing key configured. APK may require a clean install."
+          fi
+          python3 -c 'import json, hashlib, os; from pathlib import Path; p=Path("party-game.apk"); print(json.dumps({"versionCode":100+int(os.environ["GITHUB_RUN_NUMBER"]),"versionName":"0.3.0","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"signedForUpdates":bool(os.environ.get("KEYSTORE_BASE64"))}))' > update.json
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/party-game.jks"
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
           name: party-game-beta-apk
-          path: android/host/build/outputs/apk/debug/*.apk
+          path: party-game.apk
           if-no-files-found: error
       - name: Publish direct APK download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/host/build/outputs/apk/debug/*.apk party-game.apk
           TAG="beta-${GITHUB_RUN_NUMBER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" party-game.apk --clobber
+            gh release upload "$TAG" party-game.apk update.json --clobber
           else
-            gh release create "$TAG" party-game.apk --target "$GITHUB_SHA" --prerelease --title "Party Game Beta #${GITHUB_RUN_NUMBER}" --notes "Android beta build from commit $GITHUB_SHA"
+            gh release create "$TAG" party-game.apk update.json --target "$GITHUB_SHA" --prerelease --title "Party Game Beta #${GITHUB_RUN_NUMBER}" --notes "Android beta build from commit $GITHUB_SHA"
           fi

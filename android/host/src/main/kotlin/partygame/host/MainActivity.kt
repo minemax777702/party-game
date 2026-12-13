@@ -31,6 +31,8 @@ class MainActivity : Activity() {
     private lateinit var info: TextView
     private lateinit var start: Button
     private lateinit var name: EditText
+    private lateinit var updates: Button
+    private lateinit var updateManager: UpdateManager
     private val handler = Handler(Looper.getMainLooper())
     private var starting = false
     private val update = object : Runnable {
@@ -75,9 +77,17 @@ class MainActivity : Activity() {
         root.addView(info)
         root.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (20 * resources.displayMetrics.density).toInt(); bottomMargin = (12 * resources.displayMetrics.density).toInt() })
         root.addView(start)
+        updateManager = UpdateManager(this) { !starting && service?.server == null }
+        updates = Button(this).apply {
+            text = "Проверить обновления"
+            isAllCaps = false
+            setOnClickListener { updateManager.checkManually() }
+        }
+        root.addView(updates)
         setContentView(root)
         bindHost()
         handler.post(update)
+        updateManager.checkAutomatically()
     }
 
     private fun bindHost() {
@@ -104,6 +114,7 @@ class MainActivity : Activity() {
         val server = service?.server
         if (server == null) {
             if (starting) return
+            updates.visibility = View.VISIBLE
             name.visibility = View.VISIBLE
             start.isEnabled = true
             web?.let { root.removeView(it); it.destroy() }
@@ -113,6 +124,7 @@ class MainActivity : Activity() {
             start.setOnClickListener { startGame() }
             return
         }
+        updates.visibility = View.GONE
         name.visibility = View.GONE
         start.isEnabled = true
         info.text = "Party Game"
@@ -157,6 +169,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        updateManager.close()
         handler.removeCallbacks(update)
         if (bound) unbindService(connection)
         web?.destroy()

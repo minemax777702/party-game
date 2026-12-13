@@ -9,8 +9,20 @@ android {
         applicationId = "partygame.host"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = providers.environmentVariable("PARTY_VERSION_CODE").orNull?.toInt() ?: 4
+        versionName = "0.3.0"
+    }
+    val signingPath = providers.environmentVariable("PARTY_SIGNING_FILE").orNull
+    if (signingPath != null) {
+        signingConfigs.create("distribution") {
+            storeFile = file(signingPath)
+            storePassword = providers.environmentVariable("PARTY_SIGNING_PASSWORD").get()
+            keyAlias = providers.environmentVariable("PARTY_SIGNING_ALIAS").get()
+            keyPassword = providers.environmentVariable("PARTY_SIGNING_KEY_PASSWORD").get()
+        }
+        buildTypes.getByName("release") {
+            signingConfig = signingConfigs.getByName("distribution")
+        }
     }
     sourceSets {
         getByName("main").java.srcDirs("../lobby/src/main/kotlin", "../game-engine/src/main/kotlin", "../server/src/main/kotlin")
@@ -24,6 +36,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("androidx.core:core:1.13.1")
     testImplementation("junit:junit:4.13.2")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("org.java-websocket:Java-WebSocket:1.5.7")
