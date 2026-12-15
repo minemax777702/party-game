@@ -60,10 +60,6 @@ class TestBotDriver(
             party.next()
             return true
         }
-        if (view.stage == PartyStage.DISCUSS && automatic && ready("discussion", 4500)) {
-            party.skip()
-            return true
-        }
         val available = actors.filter { it in view.scores && it !in view.submitted }
         if (view.stage == PartyStage.FLEET_SETUP) {
             val player = available.firstOrNull { ready(it,1000) } ?: return false
@@ -78,42 +74,20 @@ class TestBotDriver(
             party.shootFleet(player,view.gameId,view.round,FleetRules.target(view.fleets.getValue(target),party.fleetDifficulty,random))
             return true
         }
-        if (view.stage == PartyStage.CLAIM) {
-            val player = view.turn ?: return false
-            if (player !in actors || view.legalCells.isEmpty() || !ready(player, 650)) return false
-            party.claim(player, view.gameId, view.round, view.legalCells.random(random))
-            return true
-        }
         val delay = when (view.stage) {
             PartyStage.SIGNAL -> 300L
-            PartyStage.COLOR -> 650L
             PartyStage.WORDS -> 450L
             PartyStage.WORD_REVIEW -> 1800L
             else -> 1100L
         }
-        val supported = setOf(PartyStage.SIGNAL, PartyStage.WRITE, PartyStage.VOTE, PartyStage.BID,
-            PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.COLOR)
+        val supported = setOf(PartyStage.SIGNAL, PartyStage.BID,
+            PartyStage.WORDS, PartyStage.WORD_REVIEW)
         if (view.stage !in supported) return false
         val player = available.firstOrNull { ready(it, delay + random.nextLong(0, 400)) } ?: return false
         val match = view.gameId
         val round = view.round
         when (view.stage) {
             PartyStage.SIGNAL -> party.tap(player, match, round)
-            PartyStage.WRITE -> {
-                val checkpoint = requireNotNull(party.checkpoint())
-                val used = checkpoint.entries.values.map { it.lowercase().replace('ё','е').filter(Char::isLetterOrDigit) }.toSet()
-                val options = if (view.mode == PartyMode.BLUFF)
-                    PartyPrompts.bluffs[checkpoint.deck[round - 1]].decoys
-                else listOf("Кот всё перепутал", "Опять виноват холодильник", "План был слишком хорош", "Нужен отпуск", "Это секретная операция", "Срочно вызвать бабушку", "Всё из-за понедельника", "Пингвин забрал ключи")
-                val text = options.filter { it.lowercase().replace('ё','е').filter(Char::isLetterOrDigit) !in used }.randomOrNull(random)
-                    ?: "Необычный вариант ${view.scores.keys.indexOf(player) + 1}"
-                party.write(player, match, round, text)
-            }
-            PartyStage.VOTE -> {
-                val own = party.privateView(player)?.ownChoice
-                val choice = view.choices.filter { it.id != own }.randomOrNull(random) ?: return false
-                party.vote(player, match, round, choice.id)
-            }
             PartyStage.BID -> {
                 val budget = view.budgets.getValue(player)
                 val estimate = view.estimate?.substringBefore('–')?.toIntOrNull() ?: 100
@@ -131,11 +105,6 @@ class TestBotDriver(
             PartyStage.WORD_REVIEW -> {
                 val excluded = party.privateView(player)?.reviewWords.orEmpty().filter { !it.known }.map { it.word }
                 party.confirmWords(player, match, round, excluded)
-            }
-            PartyStage.COLOR -> {
-                val correct = DuelContent.inks.indexOf(view.ink).toString()
-                val choice = if (random.nextInt(100) < 80) correct else view.choices.filter { it.id != correct }.random(random).id
-                party.color(player, match, round, choice)
             }
             else -> return false
         }

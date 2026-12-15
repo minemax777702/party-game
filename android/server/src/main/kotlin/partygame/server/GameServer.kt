@@ -184,7 +184,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         require(count in 0..7)
         val members = lobby.snapshot().players
         require(count == 0 || members.all { it.isHost || it.id in bots }) { "Для теста нужна комната без других игроков" }
-        val mode = PartyMode.entries.firstOrNull { it.name == selectedMode }
+        val mode = PartyMode.supported.firstOrNull { it.name == selectedMode }
         require(count == 0 || count + 1 in (mode?.minimum ?: 2)..(mode?.maximum ?: 8)) { "Неподходящее количество ботов" }
         while (bots.size > count) {
             val id = bots.last()
@@ -231,10 +231,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "selectGame" -> {
                 check(lobby.snapshot().phase == LobbyPhase.WAITING)
                 val choice = request.getString("mode")
-                require(choice == "QUIZ" || PartyMode.entries.any { it.name == choice })
+                require(choice == "QUIZ" || PartyMode.supported.any { it.name == choice })
                 selectedMode = choice
                 if (bots.isNotEmpty()) {
-                    val mode = PartyMode.entries.firstOrNull { it.name == choice }
+                    val mode = PartyMode.supported.firstOrNull { it.name == choice }
                     configureBots(bots.size.coerceIn((mode?.minimum ?: 2) - 1, (mode?.maximum ?: 8) - 1), autoHost)
                 }
             }
@@ -289,7 +289,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "readyFleet" -> party.readyFleet(id,request.getString("gameId"),request.getInt("round"))
             "shootFleet" -> party.shootFleet(id,request.getString("gameId"),request.getInt("round"),request.getInt("cell"))
             "bid" -> party.bid(id, request.getString("gameId"), request.getInt("round"), request.getInt("amount"))
-            "claim" -> party.claim(id, request.getString("gameId"), request.getInt("round"), request.getInt("cell"))
             "word" -> party.word(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
             "confirmWords" -> {
                 val excluded = request.getJSONArray("excluded")
@@ -297,10 +296,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     (0 until excluded.length()).map { excluded.getString(it) })
             }
             "doneWords" -> party.doneWords(id, request.getString("gameId"), request.getInt("round"))
-            "color" -> party.color(id, request.getString("gameId"), request.getInt("round"), request.getString("choiceId"))
             "tap" -> party.tap(id, request.getString("gameId"), request.getInt("round"))
-            "write" -> party.write(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
-            "vote" -> party.vote(id, request.getString("gameId"), request.getInt("round"), request.getString("choiceId"))
             "answer" -> quiz.answer(id, request.getInt("round"), request.getInt("option"), request.getString("gameId"))
             "next" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
@@ -392,12 +388,12 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             val item = JSONObject().put("id", choice.id).put("text", choice.text)
             if (extra?.stage == PartyStage.REVEAL) {
                 item.put("truth", choice.truth).put("votes", extra.voteCounts[choice.id] ?: 0)
-                if (extra.mode != PartyMode.SPY) item.put("author", lobby.snapshot().players.firstOrNull { it.id == choice.owner }?.name ?: JSONObject.NULL)
+                item.put("author", lobby.snapshot().players.firstOrNull { it.id == choice.owner }?.name ?: JSONObject.NULL)
             }
             choices.put(item)
         }
         val games = JSONArray().put(JSONObject().put("id", "QUIZ").put("title", "Викторина").put("minimum", 2))
-        PartyMode.entries.forEach { games.put(JSONObject().put("id", it.name).put("title", it.title).put("minimum", it.minimum).put("maximum", it.maximum).put("rounds", it.rounds)) }
+        PartyMode.supported.forEach { games.put(JSONObject().put("id", it.name).put("title", it.title).put("minimum", it.minimum).put("maximum", it.maximum).put("rounds", it.rounds)) }
         val accounts = JSONObject()
         extra?.accounts?.forEach { (id, account) ->
             val purchases = JSONArray()
@@ -406,7 +402,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
         val partyData = extra?.let {
             JSONObject().put("stage", it.stage.name).put("prompt", it.prompt).put("choices", choices)
-                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.CLAIM, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.COLOR, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE))
+                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE))
                 .put("board", JSONArray(it.board)).put("turn", it.turn ?: JSONObject.NULL).put("legalCells", JSONArray(it.legalCells))
                 .put("budgets", JSONObject(it.budgets)).put("colorWord", it.colorWord ?: JSONObject.NULL)
                 .put("ink", it.ink ?: JSONObject.NULL).put("letters", it.letters ?: JSONObject.NULL)

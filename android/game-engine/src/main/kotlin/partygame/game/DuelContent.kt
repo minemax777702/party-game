@@ -9,8 +9,6 @@ internal object DuelContent {
         "Фарфоровая статуэтка" to 130, "Старинная шкатулка" to 160, "Почтовая открытка" to 60,
         "Латунный телескоп" to 190
     )
-    val colors = listOf("Красный", "Синий", "Зелёный", "Жёлтый")
-    val inks = listOf("#ff8585", "#83b5ff", "#9be38c", "#ffe185")
     // The first eight entries preserve old room checkpoints. New games use long words only.
     val words: List<Pair<String, Set<String>>> get() = GeneratedWordDictionary.words
     val wordDeck: List<Int> get() = words.indices.filter { words[it].first.length >= 10 }

@@ -3,6 +3,8 @@ package partygame.server
 import android.util.AtomicFile
 import partygame.game.QuizCheckpoint
 import partygame.game.PartyCheckpoint
+import partygame.game.PartyMode
+import partygame.lobby.LobbyPhase
 import partygame.lobby.LobbyCheckpoint
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -24,7 +26,7 @@ internal data class StoredRoomV4(val base: RoomCheckpoint, val mode: String, val
 
 internal object RoomStorage {
     fun read(file: File): StoredRoomV4? = runCatching {
-        when (val value = ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() }) {
+        val restored = when (val value = ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() }) {
             is StoredRoomV4 -> value
             is StoredRoomV3 -> StoredRoomV4(value.base,value.mode,value.party,value.wordSeconds,value.bots,value.autoHost,30,1)
             is StoredRoomV2 -> StoredRoomV4(value.base, value.mode, value.party, value.wordSeconds, emptySet(), false,30,1)
@@ -32,6 +34,8 @@ internal object RoomStorage {
             is RoomCheckpoint -> StoredRoomV4(value, "QUIZ", null, 45, emptySet(), false,30,1)
             else -> error("Unknown checkpoint")
         }
+        if (restored.mode == "QUIZ" || PartyMode.supported.any { it.name == restored.mode }) restored
+        else restored.copy(base = restored.base.copy(lobby = restored.base.lobby.copy(phase = LobbyPhase.WAITING)), mode = "QUIZ", party = null)
     }.getOrNull()
 
     fun write(file: File, checkpoint: StoredRoomV4) {

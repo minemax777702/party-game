@@ -138,7 +138,7 @@ export function useGame(role) {
   async function refreshPrivate() {
     const current = state.value, identity = session.value, scope = privateScope.value
     if (stopped || privateReading || !scope || !identity || role === 'tv' || !current?.party ||
-        !(current.mode==='BATTLESHIP' || ['DISCUSS','VOTE','WORDS','WORD_REVIEW'].includes(current.party.stage) || (current.mode==='WORD_DUEL' && current.party.stage==='REVEAL')) ||
+        !(current.mode==='BATTLESHIP' || ['WORDS','WORD_REVIEW'].includes(current.party.stage) || (current.mode==='WORD_DUEL' && current.party.stage==='REVEAL')) ||
         (current.mode!=='BATTLESHIP' && !['WORDS','WORD_REVIEW'].includes(current.party.stage) && personal.value?.scope === scope)) return
     privateReading = true
     try {

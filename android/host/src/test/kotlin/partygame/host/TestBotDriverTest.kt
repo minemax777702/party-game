@@ -7,8 +7,8 @@ import partygame.lobby.Lobby
 import kotlin.random.Random
 
 class TestBotDriverTest {
-    @Test fun allTenGamesCompleteWithAutomatedPlayers() {
-        for (mode in listOf<PartyMode?>(null) + PartyMode.entries) {
+    @Test fun allFiveGamesCompleteWithAutomatedPlayers() {
+        for (mode in listOf<PartyMode?>(null) + PartyMode.supported) {
             var now = 0L
             val quiz = Quiz(QuestionBank.all(), { now }, random = Random(21))
             val party = PartyMatch({ now }, Random(22))

@@ -38,26 +38,6 @@ class DuelMatchTest {
         assertEquals(nextAccount, restored.view()!!.accounts.getValue("a"))
     }
 
-    @Test fun territoryEnforcesTurnAndAdjacency() {
-        val game = PartyMatch({ 0L }, Random(2))
-        game.start(PartyMode.TERRITORY, players)
-        val id = game.view()!!.gameId
-        assertEquals(listOf(1,6), game.view()!!.legalCells)
-        assertTrue(runCatching { game.claim("b", id, 1, 34) }.isFailure)
-        assertTrue(runCatching { game.claim("a", id, 1, 20) }.isFailure)
-        game.claim("a", id, 1, 1)
-        assertEquals("a", game.view()!!.board[1])
-        assertEquals(2, game.view()!!.scores["a"])
-        assertEquals("b", game.view()!!.turn)
-        var iterations = 0
-        while (game.view()!!.stage == PartyStage.CLAIM && iterations++ < 36) {
-            val view = game.view()!!
-            game.claim(view.turn!!, id, view.round, view.legalCells.first())
-        }
-        assertEquals(PartyStage.RESULTS, game.view()!!.stage)
-        assertEquals(game.view()!!.board.count { it != null }, game.view()!!.scores.values.sum())
-    }
-
     @Test fun wordsRejectUnknownAndDuplicate() {
         val game = PartyMatch({ 0L }, Random(4))
         game.configureWordSeconds(120)
@@ -128,31 +108,14 @@ class DuelMatchTest {
         assertEquals(word.length * 10, game.view()!!.scores["a"])
     }
 
-    @Test fun colorScoresInkNotMeaning() {
-        var now = 0L
-        val game = PartyMatch({ now }, Random(7))
-        game.start(PartyMode.COLOR_TRAP, players)
-        val view = game.view()!!
-        assertTrue(view.choices.none { it.truth })
-        val correct = DuelContent.inks.indexOf(view.ink).toString()
-        val wrong = DuelContent.colors.indexOf(view.colorWord).toString()
-        assertNotEquals(correct, wrong)
-        now += 1000
-        game.color("a", view.gameId, 1, correct)
-        game.color("b", view.gameId, 1, wrong)
-        assertEquals(143, game.view()!!.scores["a"])
-        assertEquals(0, game.view()!!.scores["b"])
-        assertTrue(game.view()!!.choices.single { it.truth }.id == correct)
-    }
-
     @Test fun duelsRejectMoreThanTwoPlayers() {
-        for (mode in listOf(PartyMode.AUCTION, PartyMode.TERRITORY, PartyMode.WORD_DUEL, PartyMode.COLOR_TRAP)) {
+        for (mode in listOf(PartyMode.AUCTION, PartyMode.WORD_DUEL, PartyMode.BATTLESHIP)) {
             assertTrue(runCatching { PartyMatch({ 0L }).start(mode, players + ("c" to "Саша")) }.isFailure)
         }
     }
 
     @Test fun timedDuelsComplete() {
-        for (mode in listOf(PartyMode.AUCTION, PartyMode.WORD_DUEL, PartyMode.COLOR_TRAP)) {
+        for (mode in listOf(PartyMode.AUCTION, PartyMode.WORD_DUEL)) {
             var now = 0L
             val game = PartyMatch({ now }, Random(8))
             game.start(mode, players)

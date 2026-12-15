@@ -12,7 +12,7 @@ import Icon from '../components/Icon.vue'
 import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
 import { rank, invitationCode } from '../state.js'
-import { games, gameInfo } from '../games.js'
+import { games, gameInfo, gameTitle } from '../games.js'
 import PartyBoard from '../components/PartyBoard.vue'
 import FleetBoard from '../components/FleetBoard.vue'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean})
@@ -24,8 +24,8 @@ const participants=computed(()=>props.state.players.filter(p=>p.participating))
 const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.rank)
 const selectedGame=computed(()=>gameInfo(props.state.mode))
 const partyActive=computed(()=>!!props.state.party)
-const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['WRITE','DISCUSS','VOTE','BID','WORDS','WORD_REVIEW','CLAIM','COLOR','FLEET_SETUP','FLEET_FIRE'].includes(props.state.party.stage)))
-const canSkipRound=computed(()=>!partyActive.value||['WRITE','DISCUSS','VOTE','BID','WORDS'].includes(props.state.party.stage))
+const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['BID','WORDS','WORD_REVIEW','FLEET_SETUP','FLEET_FIRE'].includes(props.state.party.stage)))
+const canSkipRound=computed(()=>!partyActive.value||['BID','WORDS'].includes(props.state.party.stage))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
 const fleetSeconds=ref(30),fleetDifficulty=ref(1)
 const botCount=ref(1),autoHost=ref(false)
@@ -59,7 +59,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
   <template v-else>
     <template v-if="state.phase==='LOBBY'">
       <div class="page-title"><div><span class="eyebrow accent-text">{{selectedGame.title}}</span><h1>Лобби</h1></div><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
-      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div v-if="state.mode==='QUIZ'||!state.mode" class="room-summary"><span><Icon name="star" size="17"/>{{state.settings.rounds}} вопросов</span><span><Icon name="timer" size="17"/>{{state.settings.seconds}} с</span><span>{{difficulty[state.settings.difficulty]}}</span></div><div v-else class="room-summary"><span>{{selectedGame.id==='BATTLESHIP'?'Поле 10 × 10':selectedGame.id==='TERRITORY'?'Поле 6 × 6':selectedGame.rounds+' раундов'}} · {{selectedGame.maximum===2?'2 игрока':'от '+selectedGame.minimum+' игроков'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="17"/>{{state.wordSeconds||45}} с</span></div></div>
+      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div v-if="state.mode==='QUIZ'||!state.mode" class="room-summary"><span><Icon name="star" size="17"/>{{state.settings.rounds}} вопросов</span><span><Icon name="timer" size="17"/>{{state.settings.seconds}} с</span><span>{{difficulty[state.settings.difficulty]}}</span></div><div v-else class="room-summary"><span>{{selectedGame.id==='BATTLESHIP'?'Поле 10 × 10':selectedGame.rounds+' раундов'}} · {{selectedGame.maximum===2?'2 игрока':'от '+selectedGame.minimum+' игроков'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="17"/>{{state.wordSeconds||45}} с</span></div></div>
       <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
       <template v-if="me.host">
         <div v-if="state.testMode" class="question-feedback waiting"><Icon name="info"/>Тестовый режим · {{state.botCount}} бот(ов) · {{state.autoHost?'Автоматическая партия':'Ручное управление'}}</div>
@@ -140,7 +140,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
   <Modal v-if="modal==='history'" title="История игр" @close="modal=''">
     <p v-if="!state.history.length" class="empty-state">Завершённых игр пока нет</p>
     <article v-for="game in [...state.history].reverse()" :key="game.gameId" class="history-entry">
-      <h3>{{new Date(game.date).toLocaleString('ru-RU')}}</h3><small>{{gameInfo(game.mode).title}} · {{game.rounds}} раундов</small>
+      <h3>{{new Date(game.date).toLocaleString('ru-RU')}}</h3><small>{{gameTitle(game.mode)}} · {{game.rounds}} раундов</small>
       <div v-for="p in rank(game.players.filter(p=>p.participating))" :key="p.id" class="history-row"><span>{{p.rank}}. {{p.name}}</span><strong>{{p.score}}</strong></div>
     </article>
   </Modal>

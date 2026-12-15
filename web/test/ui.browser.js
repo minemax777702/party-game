@@ -168,24 +168,21 @@ try {
   }
   const partyPlayers=basePlayers.map(p=>({...p,answered:false,partyResult:{points:100,message:'Голос учтён'}}))
   const partyState=(mode,stage,overrides={})=>snapshot(stage==='REVEAL'?'REVEAL':'QUESTION',{
-    mode,players:partyPlayers,party:{stage,prompt:mode==='REACTION'?'Ждите сигнала':'Самый странный подарок на день рождения',timed:!['WAIT','REVEAL'].includes(stage),summary:stage==='REVEAL'?'Результаты голосования':'',choices:['VOTE','REVEAL'].includes(stage)?Array.from({length:mode==='BLUFF'?9:8},(_,i)=>({id:'c'+i,text:'Вариант '+i+' — '.padEnd(10)+'Длинный ответ игрока для проверки отображения',...(stage==='REVEAL'?{author:'Александр Александрович',truth:i===0,votes:2}:{})})):[]},...overrides
+    mode,players:partyPlayers,party:{stage,prompt:mode==='REACTION'?'Ждите сигнала':'Игровой раунд',timed:!['WAIT','REVEAL'].includes(stage),summary:stage==='REVEAL'?'Результаты раунда':'',choices:['VOTE','REVEAL'].includes(stage)?Array.from({length:mode==='BLUFF'?9:8},(_,i)=>({id:'c'+i,text:'Вариант '+i+' — '.padEnd(10)+'Длинный ответ игрока для проверки отображения',...(stage==='REVEAL'?{author:'Александр Александрович',truth:i===0,votes:2}:{})})):[]},...overrides
   })
   const partyTv=await createPage({width:1280,height:720},'/tv',partyState('REACTION','WAIT'))
-  for(const [mode,stages] of [['REACTION',['WAIT','SIGNAL','REVEAL']],['BLUFF',['WRITE','VOTE','REVEAL']],['FUNNY',['WRITE','VOTE','REVEAL']],['SPY',['DISCUSS','VOTE','REVEAL']]]){
+  for(const [mode,stages] of [['REACTION',['WAIT','SIGNAL','REVEAL']]]){
     for(const stage of stages){
       await partyTv.push(partyState(mode,stage))
       await partyTv.page.locator('.party-'+stage.toLowerCase()).waitFor()
       await tvFits(partyTv.page,mode+' '+stage,{width:1280,height:720})
-      assert.equal(await partyTv.page.locator('.secret-card').count(),0)
       await partyTv.page.screenshot({path:join(output,'party-'+mode.toLowerCase()+'-'+stage.toLowerCase()+'.png')})
     }
   }
   const duelPlayers=partyPlayers.slice(0,2)
   for(const [mode,stage,data] of [
     ['AUCTION','BID',{prompt:'Старинные часы',budgets:{p0:500,p1:400},estimate:'100–149',accounts:{p0:{cash:500,assets:0,balance:500,purchases:[]},p1:{cash:400,assets:150,balance:550,purchases:[{round:1,title:'Монета',price:100,value:150}]}}}],
-    ['TERRITORY','CLAIM',{board:Array.from({length:36},(_,i)=>i===0?'p0':i===35?'p1':null),turn:'p0',legalCells:[1,6]}],
     ['WORD_DUEL','WORDS',{letters:'ДЕЛОПРОИЗВОДСТВО'}],
-    ['COLOR_TRAP','COLOR',{colorWord:'Красный',ink:'#83b5ff',choices:['Красный','Синий','Зелёный','Жёлтый'].map((text,index)=>({id:String(index),text}))}]
   ]){
     const value=partyState(mode,stage,{players:duelPlayers})
     Object.assign(value.party,data)
