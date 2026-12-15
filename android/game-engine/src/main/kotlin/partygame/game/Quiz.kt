@@ -56,7 +56,7 @@ class Quiz(private val questions: List<Question>, private val clock: () -> Long,
         answers.clear()
         answers.putAll(saved.answers)
         gameId = saved.gameId
-        settings = saved.settings
+        settings = saved.settings.copy(category = "all")
         previousQuestions = saved.previousQuestions
         deadline = clock() + saved.remaining.coerceAtLeast(0)
         pausedAt = if (phase in listOf(QuizPhase.COUNTDOWN, QuizPhase.QUESTION, QuizPhase.REVEAL)) clock() else null
@@ -64,34 +64,63 @@ class Quiz(private val questions: List<Question>, private val clock: () -> Long,
 
     fun available(config: GameSettings = settings): Int = pool(config).size
     private fun pool(config: GameSettings) = questions.filter {
-        (config.category == "all" || it.category == config.category) &&
-            (config.difficulty == "mixed" || it.difficulty == config.difficulty)
+        config.difficulty == "mixed" || it.difficulty == config.difficulty
     }
     fun configure(config: GameSettings) {
         check(phase == QuizPhase.LOBBY)
         require(config.rounds in 1..30 && config.seconds in 10..60)
         require(config.difficulty in listOf("mixed", "easy", "medium", "hard"))
         require(available(config) >= config.rounds) { "Недостаточно вопросов для выбранных настроек" }
-        settings = config
+        settings = config.copy(category = "all")
     }
     fun start(players: Set<String>) {
         check(phase == QuizPhase.LOBBY)
         require(players.size >= 2)
         val pool = pool(settings)
         require(pool.size >= settings.rounds)
-        val fresh = pool.filterNot { it.text in previousQuestions }.shuffled(random)
-        val repeated = pool.filter { it.text in previousQuestions }.shuffled(random)
-        selected = (fresh + repeated).take(settings.rounds).map { q ->
+        selected = balancedQuestions(pool, settings.rounds).map { q ->
             val order = q.options.indices.shuffled(random)
             q.copy(options = order.map(q.options::get), correct = order.indexOf(q.correct))
         }
-        previousQuestions = selected.map { it.text }.toSet()
+        previousQuestions = previousQuestions + selected.map { it.text }
         gameId = UUID.randomUUID().toString()
         stats.clear()
         players.forEach { stats[it] = PlayerStats() }
         index = 0
         countdown()
     }
+    private fun balancedQuestions(pool: List<Question>, count: Int): List<Question> {
+        val groups = pool.groupBy { it.category }
+        val fresh = groups.mapValues { (_, questions) -> questions.filterNot { it.text in previousQuestions }.shuffled(random).toMutableList() }
+        val repeated = groups.mapValues { (_, questions) -> questions.filter { it.text in previousQuestions }.shuffled(random).toMutableList() }
+        val chosen = mutableListOf<Question>()
+        val topicCounts = mutableMapOf<String, Int>()
+        val difficultyCounts = mutableMapOf<String, Int>()
+        var previousTopic: String? = null
+        repeat(count) {
+            val available = groups.keys.filter { fresh.getValue(it).isNotEmpty() || repeated.getValue(it).isNotEmpty() }
+            val candidates = available.filter { it != previousTopic }.ifEmpty { available }
+            val minCount = candidates.minOf { topicCounts[it] ?: 0 }
+            val balanced = candidates.filter { (topicCounts[it] ?: 0) == minCount }
+            val unused = balanced.filter { fresh.getValue(it).isNotEmpty() }.ifEmpty { balanced }
+            val topic = unused.random(random)
+            val queue = fresh.getValue(topic).ifEmpty { repeated.getValue(topic) }
+            val level = if (settings.difficulty == "mixed") queue.map { it.difficulty }.distinct()
+                .minByOrNull { difficultyCounts[it] ?: 0 } else null
+            val index = if (level != null) queue.indexOfFirst { it.difficulty == level } else 0
+            val question = queue.removeAt(index)
+            chosen.add(question)
+            topicCounts[topic] = (topicCounts[topic] ?: 0) + 1
+            difficultyCounts[question.difficulty] = (difficultyCounts[question.difficulty] ?: 0) + 1
+            previousTopic = topic
+        }
+        // Forget a topic's used set only when its available pool is exhausted.
+        for ((topic, questions) in groups) {
+            if (fresh.getValue(topic).isEmpty()) previousQuestions = previousQuestions - questions.map { it.text }.toSet()
+        }
+        return chosen
+    }
+
     fun answer(player: String, round: Int, option: Int, match: String) {
         tick()
         check(match == gameId && phase == QuizPhase.QUESTION && round == index + 1 && pausedAt == null) { "Раунд уже завершён или приостановлен" }

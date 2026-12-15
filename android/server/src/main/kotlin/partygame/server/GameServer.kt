@@ -208,7 +208,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "configure" -> {
                 check(selectedMode == "QUIZ")
                 quiz.configure(GameSettings(request.getInt("rounds"), request.getInt("seconds"),
-                    request.getString("category"), request.getString("difficulty"),
+                    "all", request.getString("difficulty"),
                     request.getBoolean("speedBonus"), request.getBoolean("streakBonus"), request.getBoolean("automatic")))
             }
             "lock" -> lobby.setLocked(session, request.getBoolean("locked"))
@@ -331,13 +331,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }.onSuccess { recordedGame = activeGameId }
                 .onFailure { history.remove(history.length() - 1) }
         }
-        val counts = JSONObject()
-        for (category in QuestionBank.categories.keys) {
-            val difficulties = JSONObject()
+        val counts = JSONObject().apply {
             for (difficulty in listOf("mixed", "easy", "medium", "hard")) {
-                difficulties.put(difficulty, quiz.available(config.copy(category = category, difficulty = difficulty)))
+                put(difficulty, quiz.available(config.copy(difficulty = difficulty)))
             }
-            counts.put(category, difficulties)
         }
         val choices = JSONArray()
         extra?.choices?.forEach { choice ->
@@ -372,7 +369,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             .put("category", game.category ?: JSONObject.NULL).put("explanation", game.explanation ?: JSONObject.NULL)
             .put("locked", lobby.locked).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)
             .put("settings", JSONObject().put("rounds", config.rounds).put("seconds", config.seconds)
-                .put("category", config.category).put("difficulty", config.difficulty).put("speedBonus", config.speedBonus)
+                .put("difficulty", config.difficulty).put("speedBonus", config.speedBonus)
                 .put("streakBonus", config.streakBonus).put("automatic", config.automatic))
             .put("categories", JSONObject(QuestionBank.categories)).put("counts", counts)
             .put("history", if (phase == "LOBBY") history else JSONArray())

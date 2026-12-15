@@ -27,9 +27,9 @@ const basePlayers=names.map((name,index)=>({
   score:1000-index*100,answered:index%2===0,correctCount:8-index,bestStreak:3,fastest:750+index*100,
   result:index>=6?null:{correct:index%2===0,option:index%4,points:index%2===0?100:0,millis:1500}
 }))
-const settings={rounds:15,seconds:20,category:'all',difficulty:'mixed',speedBonus:true,streakBonus:true,automatic:true}
+const settings={rounds:15,seconds:20,difficulty:'mixed',speedBonus:true,streakBonus:true,automatic:true}
 const categories={all:'Все категории',science:'Наука'}
-const counts={all:{mixed:520,easy:100,medium:200,hard:150},science:{mixed:56,easy:10,medium:20,hard:26}}
+const counts={mixed:1000,easy:400,medium:400,hard:200}
 let seq=0
 function snapshot(phase,overrides={}){
   return {

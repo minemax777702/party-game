@@ -4,7 +4,7 @@ import kotlin.random.Random
 
 fun main() {
     val bank = QuestionBank.all()
-    check(bank.size >= 500)
+    check(bank.size == 1000)
     check(bank.all { it.options.size == 4 && it.options.distinct().size == 4 })
     var now = 0L
     val game = Quiz(bank, { now }, 1000, Random(42))
