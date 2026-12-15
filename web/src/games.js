@@ -7,7 +7,8 @@ export const games = [
   {id:'AUCTION',title:'Аукцион',minimum:2,maximum:2,icon:'star',rounds:8,description:'Тайные ставки, стартовый баланс 500. Выигрыш доступен в следующем раунде.'},
   {id:'TERRITORY',title:'Битва территорий',minimum:2,maximum:2,icon:'diamond',rounds:34,description:'Захватывайте соседние клетки поля 6 × 6.'},
   {id:'WORD_DUEL',title:'Словесная дуэль',minimum:2,maximum:2,icon:'info',rounds:5,description:'Составляйте слова из общего набора букв.'},
-  {id:'COLOR_TRAP',title:'Цветовая ловушка',minimum:2,maximum:2,icon:'sun',rounds:10,description:'Выбирайте цвет надписи, игнорируя значение слова.'}
+  {id:'COLOR_TRAP',title:'Цветовая ловушка',minimum:2,maximum:2,icon:'sun',rounds:10,description:'Выбирайте цвет надписи, игнорируя значение слова.'},
+  {id:'BATTLESHIP',title:'Морской бой',minimum:2,maximum:2,icon:'flag',description:'Расставьте флот и потопите все корабли соперника.'}
 ]
 export function gameInfo(mode) { return games.find(game=>game.id===mode) || games[0] }
 export function privateKey(state, playerId) {

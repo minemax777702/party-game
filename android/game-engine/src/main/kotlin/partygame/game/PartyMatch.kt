@@ -12,10 +12,11 @@ enum class PartyMode(val title: String, val minimum: Int, val rounds: Int, val m
     AUCTION("Аукцион", 2, 8, 2),
     TERRITORY("Битва территорий", 2, 34, 2),
     WORD_DUEL("Словесная дуэль", 2, 5, 2),
-    COLOR_TRAP("Цветовая ловушка", 2, 10, 2)
+    COLOR_TRAP("Цветовая ловушка", 2, 10, 2),
+    BATTLESHIP("Морской бой", 2, 200, 2)
 }
 
-enum class PartyStage { WAIT, SIGNAL, WRITE, DISCUSS, VOTE, BID, CLAIM, WORDS, WORD_REVIEW, COLOR, REVEAL, RESULTS }
+enum class PartyStage { WAIT, SIGNAL, WRITE, DISCUSS, VOTE, BID, CLAIM, WORDS, WORD_REVIEW, COLOR, FLEET_SETUP, FLEET_FIRE, REVEAL, RESULTS }
 data class PartyChoice(val id: String, val text: String, val owner: String? = null, val truth: Boolean = false) : Serializable
 data class PartyRoundResult(val points: Int, val message: String) : Serializable
 data class PartyCheckpoint(
@@ -35,10 +36,11 @@ data class PartyView(
     val turn: String? = null, val legalCells: List<Int> = emptyList(), val budgets: Map<String, Int> = emptyMap(),
     val colorWord: String? = null, val ink: String? = null, val letters: String? = null,
     val accounts: Map<String, AuctionAccount> = emptyMap(), val estimate: String? = null,
-    val signalAt: Long? = null
+    val signalAt: Long? = null,
+    val fleets: Map<String, List<String>> = emptyMap(), val shipsLeft: Map<String, Int> = emptyMap(), val lastShot: Int? = null, val lastTarget: String? = null
 )
 data class WordReview(val word: String, val status: String, val known: Boolean = false)
-data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList())
+data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList(), val fleet: List<List<Int>> = emptyList())
 
 class PartyMatch(private val clock: () -> Long, private val random: Random = Random.Default,
     private val isLearnedWord: (String) -> Boolean = { false },
@@ -64,6 +66,16 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     var wordSeconds: Int = 45
         private set
 
+    var fleetSeconds: Int = 30
+        private set
+    var fleetDifficulty: Int = 1
+        private set
+    fun configureFleet(seconds: Int, difficulty: Int) {
+        check(!active)
+        require(seconds in listOf(15, 20, 30, 45, 60) && difficulty in 0..2)
+        fleetSeconds = seconds; fleetDifficulty = difficulty
+    }
+
     fun configureWordSeconds(seconds: Int) {
         check(!active) { "Изменить время можно только в лобби" }
         require(seconds in listOf(30, 45, 60, 90, 120, 180)) { "Недопустимое время раунда" }
@@ -86,7 +98,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyMode.AUCTION -> DuelContent.lots.size
             PartyMode.WORD_DUEL -> DuelContent.wordDeck.size
             PartyMode.COLOR_TRAP -> 12
-            PartyMode.TERRITORY, PartyMode.REACTION -> selected.rounds
+            PartyMode.TERRITORY, PartyMode.REACTION, PartyMode.BATTLESHIP -> selected.rounds
         }
         deck = (if (selected == PartyMode.WORD_DUEL) DuelContent.wordDeck else (0 until size).toList()).shuffled(random).take(selected.rounds)
         if (selected == PartyMode.TERRITORY) {
@@ -114,6 +126,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
                 choices = DuelContent.colors.mapIndexed { i, color -> PartyChoice(i.toString(), color, truth = i == index % 4) }.shuffled(random)
                 transition(PartyStage.COLOR, 8_000)
             }
+            PartyMode.BATTLESHIP -> transition(PartyStage.FLEET_SETUP, 120_000)
             PartyMode.TERRITORY -> error("Поле уже создано")
             null -> error("Нет игры")
         }
@@ -140,6 +153,14 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.WORDS -> beginWordReview()
             PartyStage.WORD_REVIEW -> revealWords()
             PartyStage.COLOR -> revealColor()
+            PartyStage.FLEET_SETUP -> {
+                for (id in players.keys) if (id !in votes) { saveFleet(id,FleetRules.randomFleet(random)); votes[id] = "ready" }
+                beginFleet()
+            }
+            PartyStage.FLEET_FIRE -> {
+                val id = entries.getValue("turn")
+                fire(id, FleetRules.target(fleetMarks(opponent(id),false),0,random))
+            }
             else -> return false
         }
         return true
@@ -247,6 +268,59 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             round++
         }
         transition(PartyStage.CLAIM, 20_000)
+    }
+
+    private fun opponent(id: String): String = players.keys.single { it != id }
+    private fun fleet(id: String): List<List<Int>> = entries["fleet:$id"]?.split(";")?.filter { it.isNotEmpty() }?.map { ship -> ship.split(",").map(String::toInt) }.orEmpty()
+    private fun saveFleet(id: String, ships: List<List<Int>>) { entries["fleet:$id"] = ships.joinToString(";") { it.joinToString(",") } }
+    private fun shots(id: String): Set<Int> = entries["shots:$id"]?.split(",")?.filter { it.isNotEmpty() }?.map(String::toInt)?.toSet().orEmpty()
+    private fun fleetMarks(id: String, own: Boolean): List<String> = FleetRules.marks(fleet(id),shots(id),own)
+    private fun remainingShips(id: String): Int = fleet(id).count { ship -> !ship.all(shots(id)::contains) }
+    fun arrangeFleet(player: String, match: String, currentRound: Int, ships: List<List<Int>>) {
+        validate(player,match,currentRound)
+        check(stage == PartyStage.FLEET_SETUP && player !in votes)
+        require(FleetRules.valid(ships,false)) { "Корабли пересекаются, соприкасаются или выходят за поле" }
+        saveFleet(player,ships)
+    }
+    fun randomizeFleet(player: String, match: String, currentRound: Int) {
+        arrangeFleet(player,match,currentRound,FleetRules.randomFleet(random))
+    }
+    fun readyFleet(player: String, match: String, currentRound: Int) {
+        validate(player,match,currentRound)
+        check(stage == PartyStage.FLEET_SETUP && player !in votes)
+        require(FleetRules.valid(fleet(player))) { "Расставьте все 10 кораблей" }
+        votes[player] = "ready"
+        if (votes.size == players.size) beginFleet()
+    }
+    private fun beginFleet() {
+        entries["turn"] = players.keys.random(random)
+        transition(PartyStage.FLEET_FIRE,fleetSeconds * 1000L)
+    }
+    fun shootFleet(player: String, match: String, currentRound: Int, cell: Int) {
+        validate(player,match,currentRound)
+        check(stage == PartyStage.FLEET_FIRE && entries["turn"] == player) { "Сейчас ход другого игрока" }
+        fire(player,cell)
+    }
+    private fun fire(player: String, cell: Int) {
+        val target = opponent(player)
+        require(cell in 0..99 && fleetMarks(target,false)[cell] == "unknown") { "Выберите свободную клетку" }
+        val ships = fleet(target)
+        val hits = shots(target) + cell
+        entries["shots:$target"] = hits.joinToString(",")
+        entries["lastShot"] = cell.toString()
+        entries["lastTarget"] = target
+        val hit = ships.any { cell in it }
+        val sunk = ships.any { cell in it && it.all(hits::contains) }
+        summary = "${players.getValue(player)} · ${"АБВГДЕЖЗИК"[cell%10]}${cell/10+1}: " + when { sunk -> "Потоплен"; hit -> "Попадание"; else -> "Мимо" }
+        if (hit) scores[player] = scores.getValue(player) + 1
+        if (remainingShips(target) == 0) {
+            summary = "Победитель: ${players.getValue(player)}"
+            transition(PartyStage.RESULTS)
+        } else {
+            if (!hit) entries["turn"] = target
+            round++
+            transition(PartyStage.FLEET_FIRE,fleetSeconds * 1000L)
+        }
     }
 
     private fun wordList(player: String): List<String> = entries[player]?.split("|")?.filter { it.isNotEmpty() }.orEmpty()
@@ -437,7 +511,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     fun pause() {
         tick()
         // Reaction timing must not be manipulated once a round starts.
-        check(mode != PartyMode.REACTION && stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.CLAIM, PartyStage.COLOR) && pausedAt == null)
+        check(mode != PartyMode.REACTION && stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.CLAIM, PartyStage.COLOR, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE) && pausedAt == null)
         pausedAt = clock()
     }
     fun resume() {
@@ -471,6 +545,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.WRITE, PartyStage.BID -> entries.keys
             PartyStage.WORDS, PartyStage.COLOR -> votes.keys
             PartyStage.WORD_REVIEW -> players.keys.filter(::reviewComplete).toSet()
+            PartyStage.FLEET_SETUP -> votes.keys
             PartyStage.VOTE -> votes.keys
             PartyStage.REVEAL -> results.keys
             else -> emptySet()
@@ -486,6 +561,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyMode.TERRITORY -> "Захватывайте соседние клетки"
             PartyMode.WORD_DUEL -> "Составляйте слова из букв"
             PartyMode.COLOR_TRAP -> "Выберите цвет надписи, а не слово"
+            PartyMode.BATTLESHIP -> if (stage == PartyStage.FLEET_SETUP) "Расставьте корабли" else "Морской бой"
         }
         return PartyView(current, gameId, round, stage,
             if (stage in listOf(PartyStage.WAIT, PartyStage.REVEAL, PartyStage.RESULTS)) 0 else (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
@@ -496,7 +572,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             }, if (current == PartyMode.AUCTION) players.keys.associateWith { auctionAccount(it).balance } else scores.toMap(), submitted.toSet(), if (stage == PartyStage.REVEAL) results.toMap() else emptyMap(), summary,
             if (stage == PartyStage.REVEAL && current in listOf(PartyMode.BLUFF, PartyMode.FUNNY, PartyMode.SPY)) votes.values.groupingBy { it }.eachCount() else emptyMap(),
             if (current == PartyMode.TERRITORY) (0..35).map { entries[it.toString()] } else emptyList(),
-            if (stage == PartyStage.CLAIM) turnPlayer() else null,
+            if (stage == PartyStage.CLAIM) turnPlayer() else if (stage == PartyStage.FLEET_FIRE) entries["turn"] else null,
             if (stage == PartyStage.CLAIM) legal(turnPlayer()) else emptyList(),
             if (current == PartyMode.AUCTION) players.keys.associateWith { budget(it) } else emptyMap(),
             if (current == PartyMode.COLOR_TRAP) DuelContent.colors[(deck[round - 1] / 4 + deck[round - 1] % 4 + 1) % 4] else null,
@@ -511,7 +587,11 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
                 PartyStage.WAIT -> deadline
                 PartyStage.SIGNAL -> deadline - 5000
                 else -> null
-            } else null)
+            } else null,
+            if (current == PartyMode.BATTLESHIP) players.keys.associateWith { fleetMarks(it,false) } else emptyMap(),
+            if (current == PartyMode.BATTLESHIP && stage != PartyStage.FLEET_SETUP) players.keys.associateWith { remainingShips(it) } else emptyMap(),
+            if (current == PartyMode.BATTLESHIP) entries["lastShot"]?.toIntOrNull() else null,
+            if (current == PartyMode.BATTLESHIP) entries["lastTarget"] else null)
     }
 
     fun privateView(player: String): PartyPrivate? {
@@ -524,7 +604,8 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             choices.firstOrNull { it.owner == player }?.id, votes[player], if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) != "rejected" } else emptyList(),
             if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) == "rejected" }.map { WordReview(it, "rejected") } else emptyList(),
             if (mode == PartyMode.WORD_DUEL && stage == PartyStage.WORD_REVIEW) players.keys.filter { it != player }
-                .flatMap { owner -> submittedWords(owner).map { WordReview(it, reviewStatus(owner, it), knownWord(it)) } } else emptyList())
+                .flatMap { owner -> submittedWords(owner).map { WordReview(it, reviewStatus(owner, it), knownWord(it)) } } else emptyList(),
+            if (mode == PartyMode.BATTLESHIP) fleet(player) else emptyList())
     }
 
     fun checkpoint(): PartyCheckpoint? {
@@ -540,7 +621,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         entries = LinkedHashMap(saved.entries); votes = LinkedHashMap(saved.votes); taps = LinkedHashMap(saved.taps)
         choices = saved.choices; spy = saved.spy; results = LinkedHashMap(saved.results); summary = saved.summary
         deadline = clock() + saved.remaining
-        pausedAt = if (stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.CLAIM, PartyStage.COLOR)) clock() else null
+        pausedAt = if (stage in listOf(PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.CLAIM, PartyStage.COLOR, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE)) clock() else null
         // A restored reaction round restarts to avoid measuring downtime.
         if (stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL)) open()
     }

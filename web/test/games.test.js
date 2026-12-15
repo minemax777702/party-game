@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { games, gameInfo, privateKey } from '../src/games.js'
-test('nine games with defined participant limits',()=>{
-  assert.equal(games.length,9)
+test('ten games with defined participant limits',()=>{
+  assert.equal(games.length,10)
   assert.equal(gameInfo('SPY').minimum,4)
   assert.equal(gameInfo('UNKNOWN').id,'QUIZ')
 })

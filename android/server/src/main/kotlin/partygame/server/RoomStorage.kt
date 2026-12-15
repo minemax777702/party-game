@@ -20,18 +20,21 @@ internal data class StoredRoomV2(val base: RoomCheckpoint, val mode: String, val
 internal data class StoredRoomV3(val base: RoomCheckpoint, val mode: String, val party: PartyCheckpoint?,
     val wordSeconds: Int, val bots: Set<String>, val autoHost: Boolean) : Serializable
 
+internal data class StoredRoomV4(val base: RoomCheckpoint, val mode: String, val party: PartyCheckpoint?, val wordSeconds: Int, val bots: Set<String>, val autoHost: Boolean, val fleetSeconds: Int, val fleetDifficulty: Int) : Serializable
+
 internal object RoomStorage {
-    fun read(file: File): StoredRoomV3? = runCatching {
+    fun read(file: File): StoredRoomV4? = runCatching {
         when (val value = ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() }) {
-            is StoredRoomV3 -> value
-            is StoredRoomV2 -> StoredRoomV3(value.base, value.mode, value.party, value.wordSeconds, emptySet(), false)
-            is StoredRoom -> StoredRoomV3(value.base, value.mode, value.party, 45, emptySet(), false)
-            is RoomCheckpoint -> StoredRoomV3(value, "QUIZ", null, 45, emptySet(), false)
+            is StoredRoomV4 -> value
+            is StoredRoomV3 -> StoredRoomV4(value.base,value.mode,value.party,value.wordSeconds,value.bots,value.autoHost,30,1)
+            is StoredRoomV2 -> StoredRoomV4(value.base, value.mode, value.party, value.wordSeconds, emptySet(), false,30,1)
+            is StoredRoom -> StoredRoomV4(value.base, value.mode, value.party, 45, emptySet(), false,30,1)
+            is RoomCheckpoint -> StoredRoomV4(value, "QUIZ", null, 45, emptySet(), false,30,1)
             else -> error("Unknown checkpoint")
         }
     }.getOrNull()
 
-    fun write(file: File, checkpoint: StoredRoomV3) {
+    fun write(file: File, checkpoint: StoredRoomV4) {
         val buffer = ByteArrayOutputStream()
         ObjectOutputStream(buffer).use { it.writeObject(checkpoint) }
         val atomic = AtomicFile(file)

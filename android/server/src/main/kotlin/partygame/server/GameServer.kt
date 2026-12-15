@@ -59,6 +59,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
     ).apply {
         configureWordSeconds(savedRoom?.wordSeconds ?: 45)
+        configureFleet(savedRoom?.fleetSeconds ?: 30, savedRoom?.fleetDifficulty ?: 1)
         savedRoom?.party?.let(::restore)
     }
     private var selectedMode = savedRoom?.mode ?: "QUIZ"
@@ -112,7 +113,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun saveRoom(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (!persistenceEnabled || !force && now - lastSave < 3000) return
-        RoomStorage.write(checkpointFile, StoredRoomV3(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), party.wordSeconds, bots.toSet(), autoHost))
+        RoomStorage.write(checkpointFile, StoredRoomV4(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), party.wordSeconds, bots.toSet(), autoHost, party.fleetSeconds, party.fleetDifficulty))
         lastSave = now
     }
 
@@ -149,7 +150,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         val snapshot = state()
                         if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
                         response.put("state", snapshot)
-                        if (selectedMode == "WORD_DUEL" && request.optString("action") in setOf("word", "doneWords", "confirmWords", "reconnect")) {
+                        if ((selectedMode == "WORD_DUEL" && request.optString("action") in setOf("word", "doneWords", "confirmWords", "reconnect")) || (selectedMode == "BATTLESHIP" && request.optString("action") in setOf("arrangeFleet","randomizeFleet","readyFleet","shootFleet","reconnect"))) {
                             response.put("personal", privateState(request))
                         }
                         runCatching { push.broadcast(snapshot.toString()) }
@@ -174,7 +175,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             .put("location", personal.location ?: JSONObject.NULL).put("ownChoice", personal.ownChoice ?: JSONObject.NULL)
             .put("selected", personal.selected ?: JSONObject.NULL).put("words", JSONArray(personal.words))
             .put("pendingWords", JSONArray(personal.pendingWords.map { JSONObject().put("word", it.word).put("status", it.status).put("known", it.known) }))
-            .put("reviewWords", JSONArray(personal.reviewWords.map { JSONObject().put("word", it.word).put("status", it.status) }))
+            .put("reviewWords", JSONArray(personal.reviewWords.map { JSONObject().put("word", it.word).put("status", it.status).put("known",it.known) }))
+            .put("fleet", JSONArray(personal.fleet.map { JSONArray(it) }))
     }
 
     private fun configureBots(count: Int, automatic: Boolean) {
@@ -219,7 +221,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             lastSeen[id] = SystemClock.elapsedRealtime()
             lobby.reconnect(session)
         }
-        if (action in setOf("configureBots", "selectGame", "configure", "configureWordDuel", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
+        if (action in setOf("configureBots", "selectGame", "configure", "configureWordDuel", "configureFleet", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
             require(id == hostSession.playerId) { "Только администратор" }
         }
         when (action) {
@@ -235,6 +237,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     val mode = PartyMode.entries.firstOrNull { it.name == choice }
                     configureBots(bots.size.coerceIn((mode?.minimum ?: 2) - 1, (mode?.maximum ?: 8) - 1), autoHost)
                 }
+            }
+            "configureFleet" -> {
+                check(selectedMode == "BATTLESHIP" && lobby.snapshot().phase == LobbyPhase.WAITING)
+                party.configureFleet(request.getInt("seconds"),request.getInt("difficulty"))
             }
             "configureWordDuel" -> {
                 check(selectedMode == "WORD_DUEL" && lobby.snapshot().phase == LobbyPhase.WAITING)
@@ -270,6 +276,18 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 if (mode == null) quiz.start(connected.map { it.id }.toSet())
                 else party.start(mode, connected.associate { it.id to it.name })
             }
+            "arrangeFleet" -> {
+                val ships = request.getJSONArray("ships")
+                require(ships.length() <= 10)
+                party.arrangeFleet(id,request.getString("gameId"),request.getInt("round"),(0 until ships.length()).map { index ->
+                    val ship = ships.getJSONArray(index)
+                    require(ship.length() in 1..4)
+                    (0 until ship.length()).map { ship.getInt(it) }
+                })
+            }
+            "randomizeFleet" -> party.randomizeFleet(id,request.getString("gameId"),request.getInt("round"))
+            "readyFleet" -> party.readyFleet(id,request.getString("gameId"),request.getInt("round"))
+            "shootFleet" -> party.shootFleet(id,request.getString("gameId"),request.getInt("round"),request.getInt("cell"))
             "bid" -> party.bid(id, request.getString("gameId"), request.getInt("round"), request.getInt("amount"))
             "claim" -> party.claim(id, request.getString("gameId"), request.getInt("round"), request.getInt("cell"))
             "word" -> party.word(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
@@ -388,14 +406,16 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
         val partyData = extra?.let {
             JSONObject().put("stage", it.stage.name).put("prompt", it.prompt).put("choices", choices)
-                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.CLAIM, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.COLOR))
+                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WRITE, PartyStage.DISCUSS, PartyStage.VOTE, PartyStage.BID, PartyStage.CLAIM, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.COLOR, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE))
                 .put("board", JSONArray(it.board)).put("turn", it.turn ?: JSONObject.NULL).put("legalCells", JSONArray(it.legalCells))
                 .put("budgets", JSONObject(it.budgets)).put("colorWord", it.colorWord ?: JSONObject.NULL)
                 .put("ink", it.ink ?: JSONObject.NULL).put("letters", it.letters ?: JSONObject.NULL)
                 .put("accounts", accounts).put("estimate", it.estimate ?: JSONObject.NULL)
                 .put("signalAt", it.signalAt ?: JSONObject.NULL)
+                .put("fleets", JSONObject(it.fleets.mapValues { entry -> JSONArray(entry.value) }))
+                .put("shipsLeft",JSONObject(it.shipsLeft)).put("lastShot",it.lastShot ?: JSONObject.NULL).put("lastTarget",it.lastTarget ?: JSONObject.NULL)
         }
-        return JSONObject().put("testMode", bots.isNotEmpty()).put("botCount", bots.size).put("autoHost", autoHost).put("mode", selectedMode).put("wordSeconds", party.wordSeconds).put("games", games).put("party", partyData ?: JSONObject.NULL)
+        return JSONObject().put("testMode", bots.isNotEmpty()).put("botCount", bots.size).put("autoHost", autoHost).put("mode", selectedMode).put("wordSeconds", party.wordSeconds).put("fleetSeconds",party.fleetSeconds).put("fleetDifficulty",party.fleetDifficulty).put("games", games).put("party", partyData ?: JSONObject.NULL)
             .put("gameId", activeGameId).put("paused", extra?.paused ?: game.paused)
             .put("category", game.category ?: JSONObject.NULL).put("explanation", game.explanation ?: JSONObject.NULL)
             .put("locked", lobby.locked || bots.isNotEmpty()).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)

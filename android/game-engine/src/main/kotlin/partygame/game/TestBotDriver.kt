@@ -65,6 +65,19 @@ class TestBotDriver(
             return true
         }
         val available = actors.filter { it in view.scores && it !in view.submitted }
+        if (view.stage == PartyStage.FLEET_SETUP) {
+            val player = available.firstOrNull { ready(it,1000) } ?: return false
+            party.randomizeFleet(player,view.gameId,view.round)
+            party.readyFleet(player,view.gameId,view.round)
+            return true
+        }
+        if (view.stage == PartyStage.FLEET_FIRE) {
+            val player = view.turn ?: return false
+            if (player !in actors || !ready(player,550)) return false
+            val target = view.scores.keys.single { it != player }
+            party.shootFleet(player,view.gameId,view.round,FleetRules.target(view.fleets.getValue(target),party.fleetDifficulty,random))
+            return true
+        }
         if (view.stage == PartyStage.CLAIM) {
             val player = view.turn ?: return false
             if (player !in actors || view.legalCells.isEmpty() || !ready(player, 650)) return false
