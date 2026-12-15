@@ -46,7 +46,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);window.removeEventListener('resize',re
       <header class="app-header">
         <div class="brand"><span class="brand-mark"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M10 7h8a6 6 0 0 1 0 12h-4v6h-4V7Zm4 4v4h4a2 2 0 0 0 0-4Z" fill="currentColor"/><circle cx="23" cy="24" r="2" fill="currentColor"/></svg></span><strong>Party<span>Game</span></strong></div>
         <div class="header-actions">
-          <MusicControl v-if="role==='tv'" :phase="state?.phase" :paused="state?.paused" :remote-enabled="state?.musicEnabled" :remote-volume="state?.musicVolume"/>
+          <MusicControl v-if="role==='tv'" :phase="state?.phase" :paused="state?.paused" :remote-enabled="state?.musicEnabled" :remote-volume="state?.musicVolume" :game-state="state"/>
           <UiButton v-if="role==='tv'" variant="icon" :icon="fullscreenActive?'exitFullscreen':'fullscreen'" label="Полноэкранный режим" @click="fullscreen"/>
           <UiButton v-if="role==='host'" variant="icon" icon="logout" label="Закрыть комнату" @click="closeRoom"/>
           <span class="connection" :class="{connected:online}" :title="online?'Подключено':'Восстанавливаем соединение'"><i></i><span>{{online?'В сети':'Нет связи'}}</span></span>
