@@ -194,6 +194,18 @@ try {
     await tvFits(partyTv.page,mode,{width:1280,height:720})
     await partyTv.page.screenshot({path:join(output,'duel-'+mode.toLowerCase()+'.png')})
   }
+  const fleetPlayers=duelPlayers.map(p=>({...p,participating:true}))
+  const fleetMarks=Object.fromEntries(fleetPlayers.map(p=>[p.id,Array(100).fill('unknown')]))
+  fleetMarks[fleetPlayers[0].id][12]='hit'
+  const fleetState=partyState('BATTLESHIP','FLEET_FIRE',{players:fleetPlayers,fleetSeconds:30})
+  Object.assign(fleetState.party,{fleets:fleetMarks,shipsLeft:Object.fromEntries(fleetPlayers.map(p=>[p.id,10])),turn:fleetPlayers[0].id,lastShot:12,lastTarget:fleetPlayers[0].id})
+  await partyTv.push(fleetState)
+  await partyTv.page.locator('.party-fleet_fire').waitFor()
+  assert.equal(await partyTv.page.locator('.fleet-cell').count(),200)
+  assert.equal(await partyTv.page.locator('.fleet-cell.ship').count(),0)
+  assert.equal(await partyTv.page.locator('.fleet-cell.hit').count(),1)
+  await tvFits(partyTv.page,'BATTLESHIP',{width:1280,height:720})
+  await partyTv.page.screenshot({path:join(output,'battleship.png')})
   await partyTv.close()
   console.log('TV: 5 viewport sizes × 5 phases; stable DOM; mobile: 3 viewport sizes; settings and form retention.')
 } finally {
