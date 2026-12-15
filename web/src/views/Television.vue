@@ -26,7 +26,7 @@ const missedCount=computed(()=>players.value.filter(p=>answerOutcome(p,props.sta
 <template>
   <div class="tv-layout" :class="{'tv-lobby':lobby,'tv-results':results}">
     <section v-if="lobby" class="panel tv-welcome">
-      <div class="tv-welcome-heading"><span class="eyebrow accent-text">{{selectedGame.title}}{{state.testMode?' · Тест':''}}</span><h1>Пора играть<span class="accent-text">.</span></h1><p>{{state.testMode?'Тестовая партия с виртуальными игроками.':'Подключитесь со смартфона и присоединяйтесь к комнате.'}}</p></div>
+      <div class="tv-welcome-heading"><span class="eyebrow accent-text">{{selectedGame.title}}</span><h1>Пора играть<span class="accent-text">.</span></h1><p>Подключитесь со смартфона и присоединяйтесь к комнате.</p></div>
       <RoomInfo :state="state"/>
       <div class="tv-game-meta"><span><Icon name="star" size="21"/>{{selectedGame.id==='QUIZ'?state.settings.rounds+' вопросов':selectedGame.id==='BATTLESHIP'?'Поле 10 × 10':selectedGame.rounds+' раундов'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="21"/>{{state.wordSeconds||45}} с</span><span><Icon name="users" size="21"/>{{selectedGame.maximum===2?'2 игрока':'От '+selectedGame.minimum+' игроков'}}</span></div>
     </section>
@@ -36,7 +36,7 @@ const missedCount=computed(()=>players.value.filter(p=>answerOutcome(p,props.sta
     <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
     <Question v-else :state="state"/>
     <aside class="panel tv-roster">
-      <div class="panel-heading"><h2>{{results?'Результаты':state.phase==='REVEAL'?'Результаты раунда':'Игроки'}}</h2><span class="tag">{{state.testMode?'Тест · ':''}}{{lobby?players.length+' / 8':players.length}}</span></div>
+      <div class="panel-heading"><h2>{{results?'Результаты':state.phase==='REVEAL'?'Результаты раунда':'Игроки'}}</h2><span class="tag">{{lobby?players.length+' / 8':players.length}}</span></div>
       <AuctionAccounts v-if="results&&state.mode==='AUCTION'" :state="state"/>
       <Players v-else :players="players" :phase="partyActive&&(['REVEAL','RESULTS'].includes(state.phase)||state.mode==='BATTLESHIP')?'PARTY_SCORE':state.phase"/>
       <div class="tv-roster-footer"><Icon :name="results?'trophy':state.phase==='QUESTION'?'check':state.locked?'lock':'users'" size="19"/><span>{{results?'Игра завершена':lobby?(state.locked?'Комната закрыта':connected+' в сети · ожидание старта'):state.phase==='QUESTION'?state.mode==='BATTLESHIP'?(state.party.stage==='FLEET_SETUP'?answered+' / 2 готовы':'Выстрел '+state.round):answered+' из '+players.length+' ответили':state.phase==='COUNTDOWN'?'Следующий раунд':partyActive?'Очки начислены':correctCount+' верно · '+incorrectCount+' неверно · '+missedCount+' без ответа'}}</span></div>

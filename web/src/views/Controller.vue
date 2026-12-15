@@ -27,11 +27,7 @@ const partyActive=computed(()=>!!props.state.party)
 const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['BID','WORDS','WORD_REVIEW','FLEET_SETUP','FLEET_FIRE'].includes(props.state.party.stage)))
 const canSkipRound=computed(()=>!partyActive.value||['BID','WORDS'].includes(props.state.party.stage))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
-const fleetSeconds=ref(30),fleetDifficulty=ref(1)
-const botCount=ref(1),autoHost=ref(false)
-const botMinimum=computed(()=>selectedGame.value.minimum-1)
-const botMaximum=computed(()=>(selectedGame.value.maximum||8)-1)
-const canTest=computed(()=>props.state.players.every(p=>p.host||p.bot))
+const fleetSeconds=ref(30)
 const gameOpen=computed(()=>props.state.phase==='LOBBY'&&!props.state.locked)
 const difficulty={mixed:'Смешанная',easy:'Лёгкая',medium:'Средняя',hard:'Сложная'}
 function send(action,fields={}) {
@@ -39,11 +35,11 @@ function send(action,fields={}) {
   emit('command',action,fields)
 }
 function openDictionary(){location.href='partygame://dictionary'}
-function open(which){if(which==='fleetSettings'){fleetSeconds.value=props.state.fleetSeconds||30;fleetDifficulty.value=props.state.fleetDifficulty??1;}if(which==='bots'){botCount.value=props.state.botCount||botMinimum.value;autoHost.value=!!props.state.autoHost;}if(which==='music')volume.value=props.state.musicVolume;if(which==='wordSettings')wordSeconds.value=props.state.wordSeconds||45;modal.value=which}
+function open(which){if(which==='fleetSettings'){fleetSeconds.value=props.state.fleetSeconds||30;}if(which==='music')volume.value=props.state.musicVolume;if(which==='wordSettings')wordSeconds.value=props.state.wordSeconds||45;modal.value=which}
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
-watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games','wordSettings','bots','fleetSettings'].includes(modal.value))modal.value=''})
+watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games','wordSettings','fleetSettings'].includes(modal.value))modal.value=''})
 </script>
 <template>
   <form v-if="!me&&!administrator" class="panel join-panel" @submit.prevent="send('join',{name:name.trim(),code,avatar})">
@@ -62,14 +58,12 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div v-if="state.mode==='QUIZ'||!state.mode" class="room-summary"><span><Icon name="star" size="17"/>{{state.settings.rounds}} вопросов</span><span><Icon name="timer" size="17"/>{{state.settings.seconds}} с</span><span>{{difficulty[state.settings.difficulty]}}</span></div><div v-else class="room-summary"><span>{{selectedGame.id==='BATTLESHIP'?'Поле 10 × 10':selectedGame.rounds+' раундов'}} · {{selectedGame.maximum===2?'2 игрока':'от '+selectedGame.minimum+' игроков'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="17"/>{{state.wordSeconds||45}} с</span></div></div>
       <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
       <template v-if="me.host">
-        <div v-if="state.testMode" class="question-feedback waiting"><Icon name="info"/>Тестовый режим · {{state.botCount}} бот(ов) · {{state.autoHost?'Автоматическая партия':'Ручное управление'}}</div>
         <UiButton icon="star" @click="open('games')">Выбрать игру · {{selectedGame.title}}</UiButton>
         <div class="admin-tools">
           <UiButton v-if="['QUIZ','WORD_DUEL','BATTLESHIP'].includes(selectedGame.id)" icon="settings" @click="open(selectedGame.id==='BATTLESHIP'?'fleetSettings':selectedGame.id==='WORD_DUEL'?'wordSettings':'settings')">Настройки</UiButton>
-          <UiButton v-if="!state.testMode" :icon="state.locked?'lock':'unlock'" :disabled="!ready" @click="send('lock',{locked:!state.locked})">{{state.locked?'Закрыто':'Открыто'}}</UiButton>
+          <UiButton :icon="state.locked?'lock':'unlock'" :disabled="!ready" @click="send('lock',{locked:!state.locked})">{{state.locked?'Закрыто':'Открыто'}}</UiButton>
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
-          <UiButton icon="users" :disabled="!ready||!canTest" @click="open('bots')">{{state.testMode?'Настройки теста':'Тест с ботами'}}</UiButton>
           <UiButton v-if="administrator&&selectedGame.id==='WORD_DUEL'" icon="info" @click="openDictionary">Словарь</UiButton>
         </div>
         <div class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div>
@@ -84,11 +78,10 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <div v-if="me.host" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
     </template>
     <template v-else>
-      <div v-if="state.testMode" class="question-feedback waiting"><Icon name="info"/>Тестовый режим{{state.autoHost?' · Автоигра':''}}</div>
-      <FleetBoard v-if="state.mode==='BATTLESHIP'&&partyActive" :state="state" :me="me" interactive :disabled="!ready||state.autoHost" @command="send"/>
-      <PartyBoard v-else-if="partyActive" :state="state" :me="me" interactive :disabled="!ready||state.autoHost" @command="send"/>
+      <FleetBoard v-if="state.mode==='BATTLESHIP'&&partyActive" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
+      <PartyBoard v-else-if="partyActive" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
       <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
-      <Question v-else :state="state" :interactive="me.participating" :answered="me.answered" :result="me.result" :disabled="!ready||state.autoHost" @answer="send('answer',{gameId:state.gameId,round:state.round,option:$event})"/>
+      <Question v-else :state="state" :interactive="me.participating" :answered="me.answered" :result="me.result" :disabled="!ready" @answer="send('answer',{gameId:state.gameId,round:state.round,option:$event})"/>
       <section v-if="!partyActive&&state.phase==='REVEAL'&&me.participating" class="panel personal-result">
         <div class="result-symbol" :class="{negative:!me.result?.correct}"><Icon :name="me.result?.correct?'check':'close'" size="25"/></div>
         <div class="result-text"><h2>{{me.result?.correct?'Правильный ответ':me.result?'Неверный ответ':'Время вышло'}}</h2><small>{{place}} место · {{me.score}} очков</small></div>
@@ -98,7 +91,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
         <div class="game-controls">
           <UiButton v-if="canManageRound" :icon="state.paused?'play':'pause'" :disabled="!ready" @click="send(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
           <UiButton v-if="state.phase==='QUESTION'&&canSkipRound" icon="skip" :disabled="!ready" @click="send('skip')">Пропустить</UiButton>
-          <UiButton v-else-if="state.phase==='REVEAL'&&!state.autoHost" variant="primary" icon="arrow" :disabled="!ready||state.paused" @click="send('next')">{{state.round===state.total?'Итоги':'Далее'}}</UiButton>
+          <UiButton v-else-if="state.phase==='REVEAL'" variant="primary" icon="arrow" :disabled="!ready||state.paused" @click="send('next')">{{state.round===state.total?'Итоги':'Далее'}}</UiButton>
           <UiButton variant="icon" icon="music" label="Музыка" @click="open('music')"/>
           <UiButton variant="icon" class="end-game-button" icon="stop" label="Завершить игру" @click="open('reset')"/>
         </div>
@@ -106,23 +99,12 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <section v-if="state.phase==='REVEAL'" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
     </template>
   </template>
-  <Modal v-if="modal==='bots'" title="Тестирование с ботами" @close="modal=''">
-    <form class="settings-form" @submit.prevent="confirm('configureBots',{count:botCount,automatic:autoHost})">
-      <label class="field">Количество ботов<select v-model.number="botCount"><option v-for="count in (botMaximum-botMinimum+1)" :key="count" :value="botMinimum+count-1">{{botMinimum+count-1}}</option></select></label>
-      <label class="switch-row"><span>Автоматическая партия</span><input v-model="autoHost" type="checkbox" class="switch"/></label>
-      <p class="muted text-sm">{{autoHost?'Боты управляют всеми участниками и переходят между раундами.':'Вы играете за себя, остальные участники — боты.'}}</p>
-      <p class="muted text-sm">Тестовые результаты не сохраняются в историю и словарь.</p>
-      <UiButton variant="primary" icon="check" type="submit" :disabled="!ready">Применить</UiButton>
-      <UiButton v-if="state.testMode" :disabled="!ready" @click="confirm('configureBots',{count:0,automatic:false})">Отключить тестовый режим</UiButton>
-    </form>
-  </Modal>
   <Modal v-if="modal==='games'" title="Выберите игру" @close="modal=''">
     <div class="game-catalog"><button v-for="game in games" :key="game.id" type="button" class="game-catalog-item" :class="{selected:selectedGame.id===game.id}" :disabled="!ready" @click="confirm('selectGame',{mode:game.id})"><span class="game-catalog-icon"><Icon :name="game.icon" size="26"/></span><span><strong>{{game.title}}</strong><small>{{game.maximum===game.minimum?game.minimum:game.minimum+'–'+(game.maximum||8)}} игроков · {{game.description}}</small></span><Icon v-if="selectedGame.id===game.id" name="check"/></button></div>
   </Modal>
   <Modal v-if="modal==='fleetSettings'" title="Морской бой" @close="modal=''">
-    <form class="settings-form" @submit.prevent="confirm('configureFleet',{seconds:fleetSeconds,difficulty:fleetDifficulty})">
+    <form class="settings-form" @submit.prevent="confirm('configureFleet',{seconds:fleetSeconds})">
       <label class="field">Время хода<select v-model.number="fleetSeconds"><option v-for="seconds in [15,20,30,45,60]" :key="seconds" :value="seconds">{{seconds}} с</option></select></label>
-      <label class="field">Сложность бота<select v-model.number="fleetDifficulty"><option :value="0">Лёгкая</option><option :value="1">Средняя</option><option :value="2">Сложная</option></select></label>
       <UiButton variant="primary" icon="check" type="submit" :disabled="!ready">Сохранить</UiButton>
     </form>
   </Modal>

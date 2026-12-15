@@ -72,12 +72,10 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     var fleetSeconds: Int = 30
         private set
-    var fleetDifficulty: Int = 1
-        private set
-    fun configureFleet(seconds: Int, difficulty: Int) {
+    fun configureFleet(seconds: Int) {
         check(!active)
-        require(seconds in listOf(15, 20, 30, 45, 60) && difficulty in 0..2)
-        fleetSeconds = seconds; fleetDifficulty = difficulty
+        require(seconds in listOf(15, 20, 30, 45, 60))
+        fleetSeconds = seconds
     }
 
     fun configureWordSeconds(seconds: Int) {
@@ -136,12 +134,24 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.WORDS -> beginWordReview()
             PartyStage.WORD_REVIEW -> revealWords()
             PartyStage.FLEET_SETUP -> {
-                for (id in players.keys) if (id !in votes) { saveFleet(id,FleetRules.randomFleet(random)); votes[id] = "ready" }
-                beginFleet()
+                for (id in players.keys) if (id !in votes) {
+                    if (FleetRules.valid(fleet(id))) votes[id] = "ready"
+                }
+                if (votes.size == players.size) beginFleet()
+                else {
+                    val winner = players.keys.singleOrNull { it in votes }
+                    if (winner != null) scores[winner] = 20
+                    summary = winner?.let { "Победитель: ${players.getValue(it)} · соперник не подготовил флот" } ?: "Время расстановки истекло. Ничья."
+                    transition(PartyStage.RESULTS)
+                }
             }
             PartyStage.FLEET_FIRE -> {
                 val id = entries.getValue("turn")
-                fire(id, FleetRules.target(fleetMarks(opponent(id),false),0,random))
+                summary = "${players.getValue(id)} · время хода истекло"
+                entries["turn"] = opponent(id)
+                entries.remove("lastShot")
+                entries.remove("lastTarget")
+                transition(PartyStage.FLEET_FIRE,fleetSeconds * 1000L)
             }
             else -> return false
         }

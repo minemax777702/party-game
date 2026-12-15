@@ -16,7 +16,6 @@ import partygame.game.GameSettings
 import partygame.game.PartyMatch
 import partygame.game.PartyMode
 import partygame.game.PartyStage
-import partygame.game.TestBotDriver
 import partygame.lobby.LobbyPhase
 import java.io.File
 import partygame.lobby.Lobby
@@ -37,9 +36,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val savedRoom = if (restore) RoomStorage.read(checkpointFile) ?: error("Не удалось восстановить комнату") else null
     private val saved = savedRoom?.base
     private val lobby = Lobby(administratorName, saved = saved?.lobby)
-    private val bots = savedRoom?.bots.orEmpty().toMutableSet()
-    private var autoHost = savedRoom?.autoHost == true && bots.isNotEmpty()
-    private val botDriver = TestBotDriver(SystemClock::elapsedRealtime)
     private val bank = QuestionBank.all()
     private val quiz = Quiz(bank, SystemClock::elapsedRealtime).apply { saved?.quiz?.let(::restore) }
     private val reviewedWords = ReviewedWordStore(File(checkpointFile.parentFile, "reviewed-words.db"))
@@ -53,13 +49,13 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
         },
         rememberWords = { words ->
-            if (bots.isNotEmpty()) Unit else runCatching { reviewedWords.remember(words) }.onFailure { error ->
+            runCatching { reviewedWords.remember(words) }.onFailure { error ->
                 android.util.Log.e("PartyGame", "Could not save reviewed vocabulary", error)
             }
         }
     ).apply {
         configureWordSeconds(savedRoom?.wordSeconds ?: 45)
-        configureFleet(savedRoom?.fleetSeconds ?: 30, savedRoom?.fleetDifficulty ?: 1)
+        configureFleet(savedRoom?.fleetSeconds ?: 30)
         savedRoom?.party?.let(::restore)
     }
     private var selectedMode = savedRoom?.mode ?: "QUIZ"
@@ -87,7 +83,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     fun launch() {
-        bots.forEach { id -> sessions[id]?.let { lobby.reconnect(it) } }
         start(SOCKET_READ_TIMEOUT, false)
         try {
             push.start()
@@ -95,14 +90,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             scheduler.scheduleAtFixedRate({ runCatching {
                 synchronized(lock) {
                     val changed = party.tick()
-                    val automated = if (autoHost) bots + hostSession.playerId else bots.toSet()
-                    val botChanged = if (lobby.snapshot().phase == LobbyPhase.PLAYING && bots.isNotEmpty()) {
-                        runCatching { botDriver.step(quiz, party, automated, autoHost) }.getOrElse { error ->
-                            android.util.Log.e("PartyGame", "Test bot action failed", error)
-                            false
-                        }
-                    } else false
-                    if (changed || botChanged || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
+                    if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
                 }
             } }, 0, 50, TimeUnit.MILLISECONDS)
         } catch (error: Exception) { shutdown(); throw error }
@@ -113,7 +101,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun saveRoom(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (!persistenceEnabled || !force && now - lastSave < 3000) return
-        RoomStorage.write(checkpointFile, StoredRoomV4(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), party.wordSeconds, bots.toSet(), autoHost, party.fleetSeconds, party.fleetDifficulty))
+        RoomStorage.write(checkpointFile, StoredRoomV5(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), party.wordSeconds, party.fleetSeconds))
         lastSave = now
     }
 
@@ -179,35 +167,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             .put("fleet", JSONArray(personal.fleet.map { JSONArray(it) }))
     }
 
-    private fun configureBots(count: Int, automatic: Boolean) {
-        check(lobby.snapshot().phase == LobbyPhase.WAITING) { "Настройте ботов в лобби" }
-        require(count in 0..7)
-        val members = lobby.snapshot().players
-        require(count == 0 || members.all { it.isHost || it.id in bots }) { "Для теста нужна комната без других игроков" }
-        val mode = PartyMode.supported.firstOrNull { it.name == selectedMode }
-        require(count == 0 || count + 1 in (mode?.minimum ?: 2)..(mode?.maximum ?: 8)) { "Неподходящее количество ботов" }
-        while (bots.size > count) {
-            val id = bots.last()
-            lobby.kick(hostSession, id)
-            sessions.remove(id)
-            bots.remove(id)
-        }
-        while (bots.size < count) {
-            val names = lobby.snapshot().players.map { it.name }.toSet()
-            val number = (1..32).first { candidate -> names.none { it.equals("Бот $candidate", ignoreCase = true) } }
-            val session = lobby.addBot(hostSession, "Бот $number", number % 8)
-            bots.add(session.playerId)
-            sessions[session.playerId] = session
-        }
-        autoHost = automatic && bots.isNotEmpty()
-        botDriver.reset()
-    }
-
     private fun command(request: JSONObject): JSONObject {
         expireDisconnected()
         val action = request.getString("action")
         if (action == "join") {
-            check(bots.isEmpty()) { "Комната в тестовом режиме" }
             require(request.optString("code") == roomCode) { "Неверный код комнаты" }
             val session = lobby.join(request.getString("name"), request.optInt("avatar", 0))
             sessions[session.playerId] = session
@@ -221,26 +184,22 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             lastSeen[id] = SystemClock.elapsedRealtime()
             lobby.reconnect(session)
         }
-        if (action in setOf("configureBots", "selectGame", "configure", "configureWordDuel", "configureFleet", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
+        if (action in setOf("selectGame", "configure", "configureWordDuel", "configureFleet", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
             require(id == hostSession.playerId) { "Только администратор" }
         }
         when (action) {
             "reconnect" -> lobby.reconnect(session)
             "leave" -> { lobby.leave(session); sessions.remove(id); lastSeen.remove(id) }
-            "configureBots" -> configureBots(request.getInt("count"), request.optBoolean("automatic", false))
+
             "selectGame" -> {
                 check(lobby.snapshot().phase == LobbyPhase.WAITING)
                 val choice = request.getString("mode")
                 require(choice == "QUIZ" || PartyMode.supported.any { it.name == choice })
                 selectedMode = choice
-                if (bots.isNotEmpty()) {
-                    val mode = PartyMode.supported.firstOrNull { it.name == choice }
-                    configureBots(bots.size.coerceIn((mode?.minimum ?: 2) - 1, (mode?.maximum ?: 8) - 1), autoHost)
-                }
             }
             "configureFleet" -> {
                 check(selectedMode == "BATTLESHIP" && lobby.snapshot().phase == LobbyPhase.WAITING)
-                party.configureFleet(request.getInt("seconds"),request.getInt("difficulty"))
+                party.configureFleet(request.getInt("seconds"))
             }
             "configureWordDuel" -> {
                 check(selectedMode == "WORD_DUEL" && lobby.snapshot().phase == LobbyPhase.WAITING)
@@ -255,7 +214,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "lock" -> lobby.setLocked(session, request.getBoolean("locked"))
             "kick" -> {
                 val target = request.getString("playerId")
-                check(target !in bots) { "Измените количество ботов в настройках теста" }
                 lobby.kick(session, target)
                 sessions.remove(target)
                 lastSeen.remove(target)
@@ -308,7 +266,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 lobby.finish(session)
                 quiz.reset()
                 party.reset()
-                botDriver.reset()
             }
             else -> error("Неизвестная команда")
         }
@@ -346,7 +303,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         for (player in lobby.snapshot().players) {
             players.put(JSONObject().put("id", player.id).put("name", player.name)
                 .put("host", player.isHost).put("connected", player.connected).put("avatar", player.avatar)
-                .put("bot", player.id in bots).put("automated", player.id in bots || (player.isHost && autoHost))
                 .put("participating", if (extra != null) player.id in extra.scores else player.id in game.stats)
                 .put("score", if (extra != null) extra.scores[player.id] ?: 0 else if (game.phase == QuizPhase.QUESTION) JSONObject.NULL else game.scores[player.id] ?: 0)
                 .put("answered", if (extra != null) player.id in extra.submitted else player.id in game.answered).apply {
@@ -363,7 +319,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     }
                 })
         }
-        if (phase == "RESULTS" && bots.isEmpty() && recordedGame != activeGameId) {
+        if (phase == "RESULTS" && recordedGame != activeGameId) {
             val entry = JSONObject().put("gameId", activeGameId).put("date", System.currentTimeMillis())
                 .put("mode", selectedMode).put("rounds", total).put("players", players)
             history.put(entry)
@@ -411,10 +367,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 .put("fleets", JSONObject(it.fleets.mapValues { entry -> JSONArray(entry.value) }))
                 .put("shipsLeft",JSONObject(it.shipsLeft)).put("lastShot",it.lastShot ?: JSONObject.NULL).put("lastTarget",it.lastTarget ?: JSONObject.NULL)
         }
-        return JSONObject().put("testMode", bots.isNotEmpty()).put("botCount", bots.size).put("autoHost", autoHost).put("mode", selectedMode).put("wordSeconds", party.wordSeconds).put("fleetSeconds",party.fleetSeconds).put("fleetDifficulty",party.fleetDifficulty).put("games", games).put("party", partyData ?: JSONObject.NULL)
+        return JSONObject().put("mode", selectedMode).put("wordSeconds", party.wordSeconds).put("fleetSeconds",party.fleetSeconds).put("games", games).put("party", partyData ?: JSONObject.NULL)
             .put("gameId", activeGameId).put("paused", extra?.paused ?: game.paused)
             .put("category", game.category ?: JSONObject.NULL).put("explanation", game.explanation ?: JSONObject.NULL)
-            .put("locked", lobby.locked || bots.isNotEmpty()).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)
+            .put("locked", lobby.locked).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)
             .put("settings", JSONObject().put("rounds", config.rounds).put("seconds", config.seconds)
                 .put("category", config.category).put("difficulty", config.difficulty).put("speedBonus", config.speedBonus)
                 .put("streakBonus", config.streakBonus).put("automatic", config.automatic))

@@ -16,10 +16,30 @@ class FleetMatchTest {
         assertEquals(20,FleetRules.marks(ships,emptySet(),true).count { it=="ship" })
     }
 
+    @Test fun timedOutTurnPassesWithoutFiring() {
+        var now = 0L
+        val party = PartyMatch({ now }, Random(3))
+        party.configureFleet(15)
+        party.start(PartyMode.BATTLESHIP, linkedMapOf("a" to "Анна", "b" to "Борис"))
+        val id = party.view()!!.gameId
+        for (player in listOf("a", "b")) {
+            party.randomizeFleet(player, id, 1)
+            party.readyFleet(player, id, 1)
+        }
+        val before = party.view()!!
+        now += 15001
+        assertTrue(party.tick())
+        val after = party.view()!!
+        assertNotEquals(before.turn, after.turn)
+        assertEquals(before.fleets, after.fleets)
+        assertEquals(before.scores, after.scores)
+        assertNull(after.lastShot)
+    }
+
     @Test fun serverEnforcesTurnAndExtraShotAndRestores() {
         var now=0L
         val party=PartyMatch({ now },Random(3))
-        party.configureFleet(20,2)
+        party.configureFleet(20)
         party.start(PartyMode.BATTLESHIP,linkedMapOf("a" to "Анна","b" to "Борис"))
         val id=party.view()!!.gameId
         val a=FleetRules.randomFleet(Random(11))
@@ -41,7 +61,7 @@ class FleetMatchTest {
         assertEquals("hit",party.view()!!.fleets.getValue(target)[hit])
         assertTrue(runCatching { party.shootFleet(shooter,id,2,hit) }.isFailure)
         val restored=PartyMatch({ now })
-        restored.configureFleet(20,2)
+        restored.configureFleet(20)
         restored.restore(party.checkpoint()!!)
         assertTrue(restored.view()!!.paused)
         assertEquals(fleet,restored.privateView(target)!!.fleet)

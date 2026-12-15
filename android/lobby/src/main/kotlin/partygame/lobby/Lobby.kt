@@ -52,15 +52,6 @@ class Lobby(hostName: String, private val capacity: Int = 8, saved: LobbyCheckpo
     }
 
     @Synchronized
-    fun addBot(session: PlayerSession, name: String, avatar: Int = 0): PlayerSession {
-        check(authenticate(session).player.isHost && phase == LobbyPhase.WAITING)
-        check(members.size < capacity) { "Комната заполнена" }
-        val normalized = validateName(name)
-        require(members.values.none { it.player.name.equals(normalized, ignoreCase = true) })
-        return addMember(normalized, false, avatar)
-    }
-
-    @Synchronized
     fun reconnect(session: PlayerSession): LobbySnapshot {
         val member = authenticate(session)
         if (!member.player.connected) {

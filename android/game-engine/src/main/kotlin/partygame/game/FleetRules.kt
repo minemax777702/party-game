@@ -65,25 +65,4 @@ object FleetRules {
         } }
     }
 
-    fun target(marks: List<String>, difficulty: Int, random: Random): Int {
-        val available = marks.indices.filter { marks[it] == "unknown" }
-        require(available.isNotEmpty())
-        if (difficulty == 0) return available.random(random)
-        val hits = marks.indices.filter { marks[it] == "hit" }
-        val adjacent = available.filter { cell -> hits.any { kotlin.math.abs(cell%10-it%10)+kotlin.math.abs(cell/10-it/10)==1 } }
-        if (adjacent.isNotEmpty()) {
-            if (difficulty == 2) {
-                val aligned = adjacent.filter { cell ->
-                    hits.any { a -> hits.any { b -> a != b &&
-                        ((a/10 == b/10 && cell/10 == a/10 && kotlin.math.abs(a%10-b%10)==1) ||
-                         (a%10 == b%10 && cell%10 == a%10 && kotlin.math.abs(a/10-b/10)==1))
-                    } }
-                }
-                if (aligned.isNotEmpty()) return aligned.random(random)
-            }
-            return adjacent.random(random)
-        }
-        val parity = available.filter { (it%10+it/10)%2==0 }
-        return if (difficulty==2 && parity.isNotEmpty()) parity.random(random) else available.random(random)
-    }
 }

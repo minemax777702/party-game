@@ -354,7 +354,6 @@ body:not(.tv-mode) .auction-accounts{grid-template-columns:minmax(0,1fr)}
 .word-review-label{display:flex;flex-direction:column;gap:3px;min-width:0}
 .word-review-row:not(.excluded) .ui-button{color:var(--danger)}
 
-.bot-label{flex:none;font-size:10px;font-weight:650;line-height:1.2;color:var(--pending);border:1px solid #536e95;border-radius:6px;padding:2px 4px}
 
 .fleet-board{display:flex;flex-direction:column;gap:12px;min-height:0}
 .fleet-title{font-size:23px}
