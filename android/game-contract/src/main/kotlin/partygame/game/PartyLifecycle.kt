@@ -1,6 +1,9 @@
 package partygame.game
 
 interface PartyLifecycle : PartyViewProvider {
+    val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> get() = emptyMap()
+    val commands: Map<String, CommandDecoder> get() = emptyMap()
+
     fun recoveryPolicy(context: PartyMatchContext): PartyRecoveryPolicy = PartyRecoveryPolicy.KEEP_STATE
 
     fun canPause(context: PartyMatchContext): Boolean = false

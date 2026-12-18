@@ -17,11 +17,11 @@
 .fleet-tools>*{flex:1}
 .fleet-wait{display:flex;flex:1;align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--pending)}
 .fleet-message{font-size:14px;background:#242a38;padding:10px;border-radius:10px;overflow-wrap:anywhere}
-:global(.television) .fleet-board{gap:9px}
-:global(.television) .fleet-grids{grid-template-columns:repeat(2,minmax(0,1fr));flex:1;align-items:center}
-:global(.television) .fleet-title{font-size:26px}
-:global(.television) .fleet-cell{font-size:17px}
-:global(.television) .fleet-coordinate{font-size:12px}
+.television .fleet-board{gap:9px}
+.television .fleet-grids{grid-template-columns:repeat(2,minmax(0,1fr));flex:1;align-items:center}
+.television .fleet-title{font-size:26px}
+.television .fleet-cell{font-size:17px}
+.television .fleet-coordinate{font-size:12px}
 .fleet-edit .fleet-cell{touch-action:none;user-select:none;-webkit-user-select:none}
 .fleet-cell.latest{animation:fleet-impact 350ms ease-out}
 @keyframes fleet-impact{0%{box-shadow:inset 0 0 0 12px rgba(252,213,138,.4)}100%{box-shadow:inset 0 0 0 0 rgba(252,213,138,0)}}

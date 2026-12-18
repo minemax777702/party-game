@@ -4,6 +4,12 @@ data class QuizAnswer(val option: Int) : PartyCommand
 
 class QuizRegistration(private val quiz: Quiz) : RegisteredGame {
     override val descriptor = GameDescriptor("QUIZ", "Викторина", 2, 8)
+    override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
+        "configure" to { input -> GameSettings(input.requiredInt("rounds"), input.requiredInt("seconds"),
+            "all", input.requiredString("difficulty"), input.requiredBoolean("speedBonus"),
+            input.requiredBoolean("streakBonus"), input.requiredBoolean("automatic")) }
+    )
+    override val commands: Map<String, CommandDecoder> = mapOf("answer" to { QuizAnswer(it.requiredInt("option")) })
     override val session: GameSession<*, *> get() = quiz
     override fun start(players: Map<String, String>) = quiz.start(players.keys)
     override fun configure(settings: PartyGameSettings) = quiz.configure(settings as GameSettings)

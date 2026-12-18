@@ -1,6 +1,24 @@
 package partygame.game
 
 object BattleshipLifecycle : PartyLifecycle {
+    override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
+        "configureFleet" to { BattleshipSettings(it.requiredInt("seconds")) }
+    )
+    override val commands: Map<String, CommandDecoder> = mapOf(
+        "arrangeFleet" to { payload ->
+            val ships = payload.requiredList("ships")
+            require(ships.size <= 10)
+            ArrangeFleet(ships.map { value ->
+                val ship = value as? List<*> ?: error("Недопустимый корабль")
+                require(ship.size in 1..4)
+                ship.map { (it as? Number)?.toInt() ?: error("Недопустимая клетка") }
+            })
+        },
+        "randomizeFleet" to { RandomizeFleet },
+        "readyFleet" to { ReadyFleet },
+        "shootFleet" to { ShootFleet(it.requiredInt("cell")) }
+    )
+
     override fun recoveryPolicy(context: PartyMatchContext): PartyRecoveryPolicy =
         if (canPause(context)) PartyRecoveryPolicy.PAUSE
         else PartyRecoveryPolicy.KEEP_STATE

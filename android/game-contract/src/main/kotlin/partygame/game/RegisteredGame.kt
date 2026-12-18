@@ -4,6 +4,8 @@ data class GameDescriptor(val id: String, val title: String, val minimum: Int, v
 
 interface RegisteredGame {
     val descriptor: GameDescriptor
+    val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings>
+    val commands: Map<String, CommandDecoder>
     val session: GameSession<*, *>
     fun start(players: Map<String, String>)
     fun configure(settings: PartyGameSettings)

@@ -15,9 +15,9 @@
 .answer.incorrect{background:#3e2d31;border-color:#a66b6d}
 .answer.incorrect .answer-marker{color:var(--danger)}
 .answer.subdued{color:#a9b0c1;border-color:#343b49}
-:global(.television) .question-panel{gap:16px;display:grid;grid-template-rows:51px minmax(0,1fr) 196px minmax(44px,auto)}
-:global(.television) .question-text{font-size:36px;line-height:1.18;align-self:center}
-:global(.television) .question-context .category{font-size:17px}
-:global(.television) .answers{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:10px;min-height:0}
-:global(.television) .answer{min-height:0;padding:14px;font-size:21px;gap:12px}
-:global(.television) .letter{width:38px;height:38px}
+.television .question-panel{gap:16px;display:grid;grid-template-rows:51px minmax(0,1fr) 196px minmax(44px,auto)}
+.television .question-text{font-size:36px;line-height:1.18;align-self:center}
+.television .question-context .category{font-size:17px}
+.television .answers{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:10px;min-height:0}
+.television .answer{min-height:0;padding:14px;font-size:21px;gap:12px}
+.television .letter{width:38px;height:38px}

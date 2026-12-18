@@ -196,7 +196,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             lastSeen[id] = SystemClock.elapsedRealtime()
             lobby.reconnect(session)
         }
-        if (action in setOf("selectGame", "configure", "configureWordDuel", "configureFleet", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
+        if (action in gameCommands.settingsActions || action in setOf("selectGame", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
             require(id == hostSession.playerId) { "Только администратор" }
         }
         when (action) {
@@ -209,19 +209,9 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 require(choice in registeredGames)
                 selectedMode = choice
             }
-            "configureFleet" -> {
-                check(selectedMode == "BATTLESHIP" && lobby.snapshot().phase == LobbyPhase.WAITING)
-                registeredGames.getValue(selectedMode).configure(BattleshipSettings(request.getInt("seconds")))
-            }
-            "configureWordDuel" -> {
-                check(selectedMode == "WORD_DUEL" && lobby.snapshot().phase == LobbyPhase.WAITING)
-                registeredGames.getValue(selectedMode).configure(WordDuelSettings(request.getInt("seconds")))
-            }
-            "configure" -> {
-                check(selectedMode == "QUIZ")
-                registeredGames.getValue(selectedMode).configure(GameSettings(request.getInt("rounds"), request.getInt("seconds"),
-                    "all", request.getString("difficulty"),
-                    request.getBoolean("speedBonus"), request.getBoolean("streakBonus"), request.getBoolean("automatic")))
+            in gameCommands.settingsActions -> {
+                check(lobby.snapshot().phase == LobbyPhase.WAITING)
+                gameCommands.configure(selectedMode, action, request)
             }
             "lock" -> lobby.setLocked(session, request.getBoolean("locked"))
             "kick" -> {
@@ -230,9 +220,9 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 sessions.remove(target)
                 lastSeen.remove(target)
             }
-            "pause" -> if (party.active) party.pause() else quiz.pause()
-            "resume" -> if (party.active) party.resume() else quiz.resume()
-            "skip" -> if (party.active) party.skip() else quiz.skip()
+            "pause" -> registeredGames.getValue(selectedMode).session.pause()
+            "resume" -> registeredGames.getValue(selectedMode).session.resume()
+            "skip" -> registeredGames.getValue(selectedMode).session.skip()
             "music" -> {
                 musicEnabled = request.getBoolean("enabled")
                 musicVolume = request.getInt("volume").coerceIn(0, 100)
@@ -245,10 +235,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 lobby.start(session)
                 game.start(connected.associate { it.id to it.name })
             }
-            in GameCommandRouter.actions -> gameCommands.execute(selectedMode, action, id, request)
+            in gameCommands.actions -> gameCommands.execute(selectedMode, action, id, request)
             "next" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                if (party.active) party.next() else quiz.next()
+                registeredGames.getValue(selectedMode).session.next()
             }
             "reset" -> {
                 require(id == hostSession.playerId) { "Только администратор" }

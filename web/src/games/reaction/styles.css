@@ -2,6 +2,6 @@
 .reaction-pad strong{font-size:38px;line-height:1.1}
 .reaction-pad.signal{background:#30462c;border-color:#a6cf71;color:var(--accent)}
 .reaction-pad.submitted{background:#243a58;border-color:#79a9ed;color:var(--pending)}
-:global(.television) .reaction-pad{min-height:0}
-:global(.television) .reaction-pad strong{font-size:68px}
-:global(.television) .reaction-pad span{font-size:22px}
+.television .reaction-pad{min-height:0}
+.television .reaction-pad strong{font-size:68px}
+.television .reaction-pad span{font-size:22px}

@@ -1,6 +1,17 @@
 package partygame.game
 
 object WordDuelLifecycle : PartyLifecycle {
+    override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
+        "configureWordDuel" to { WordDuelSettings(it.requiredInt("seconds")) }
+    )
+    override val commands: Map<String, CommandDecoder> = mapOf(
+        "word" to { SubmitWord(it.requiredString("text")) },
+        "doneWords" to { FinishWords },
+        "confirmWords" to { payload ->
+            ConfirmWords(payload.requiredList("excluded").map { it as? String ?: error("Недопустимое слово") })
+        }
+    )
+
     override fun recoveryPolicy(context: PartyMatchContext): PartyRecoveryPolicy =
         if (canPause(context)) PartyRecoveryPolicy.PAUSE
         else PartyRecoveryPolicy.KEEP_STATE

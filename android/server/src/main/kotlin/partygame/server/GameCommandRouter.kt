@@ -1,43 +1,36 @@
 package partygame.server
 
+import org.json.JSONArray
 import org.json.JSONObject
-import partygame.game.*
+import partygame.game.PartyCommandRequest
+import partygame.game.RegisteredGame
 
 internal class GameCommandRouter(private val games: Map<String, RegisteredGame>) {
+    val settingsActions: Set<String> get() = games.values.flatMap { it.settingsActions.keys }.toSet()
+    val actions: Set<String> get() = games.values.flatMap { it.commands.keys }.toSet()
+
     fun execute(mode: String, action: String, id: String, request: JSONObject): Boolean {
-        val route = routes[action] ?: return false
-        require(route.mode == mode) { "Команда недоступна для выбранной игры" }
+        if (action !in actions) return false
         val game = games.getValue(mode)
-        game.execute(PartyCommandRequest(id, request.getString("gameId"), request.getInt("round"), route.decode(request)))
+        val decode = requireNotNull(game.commands[action]) { "Команда недоступна для выбранной игры" }
+        game.execute(PartyCommandRequest(id, request.getString("gameId"), request.getInt("round"), decode(request.toPayload())))
         return true
     }
 
-    private data class Route(val mode: String, val decode: (JSONObject) -> PartyCommand)
+    fun configure(mode: String, action: String, request: JSONObject) {
+        val game = games.getValue(mode)
+        val decode = requireNotNull(game.settingsActions[action]) { "Настройки недоступны для выбранной игры" }
+        game.configure(decode(request.toPayload()))
+    }
 
-    companion object {
-        private val routes = mapOf(
-            "arrangeFleet" to Route("BATTLESHIP") { request ->
-                val ships = request.getJSONArray("ships")
-                require(ships.length() <= 10)
-                ArrangeFleet((0 until ships.length()).map { index ->
-                    val ship = ships.getJSONArray(index)
-                    require(ship.length() in 1..4)
-                    (0 until ship.length()).map { ship.getInt(it) }
-                })
-            },
-            "randomizeFleet" to Route("BATTLESHIP") { RandomizeFleet },
-            "readyFleet" to Route("BATTLESHIP") { ReadyFleet },
-            "shootFleet" to Route("BATTLESHIP") { ShootFleet(it.getInt("cell")) },
-            "word" to Route("WORD_DUEL") { SubmitWord(it.getString("text")) },
-            "confirmWords" to Route("WORD_DUEL") { request ->
-                val excluded = request.getJSONArray("excluded")
-                ConfirmWords((0 until excluded.length()).map { excluded.getString(it) })
-            },
-            "doneWords" to Route("WORD_DUEL") { FinishWords },
-            "tap" to Route("REACTION") { ReactionTap },
-            "answer" to Route("QUIZ") { QuizAnswer(it.getInt("option")) }
-        )
+    private fun JSONObject.toPayload(): Map<String, Any?> = keys().asSequence().associateWith { key ->
+        unwrap(get(key))
+    }
 
-        val actions: Set<String> get() = routes.keys
+    private fun unwrap(value: Any?): Any? = when (value) {
+        JSONObject.NULL -> null
+        is JSONObject -> value.toPayload()
+        is JSONArray -> (0 until value.length()).map { unwrap(value.get(it)) }
+        else -> value
     }
 }
