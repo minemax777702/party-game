@@ -294,7 +294,6 @@ img,svg{display:block}
 .television .reaction-pad span{font-size:22px}
 .television .party-summary{font-size:16px;flex:none}
 
-.auction-lot{display:grid;place-items:center;gap:18px;flex:1;min-height:100px;padding:20px;text-align:center;background:var(--surface);border-radius:15px;color:var(--accent)}
 .duel-letters{display:flex;justify-content:center;gap:5px;flex-wrap:wrap}
 .duel-letters span{display:grid;place-items:center;width:34px;height:42px;border-radius:9px;background:var(--surface);font-size:23px;font-weight:800}
 .word-list{display:flex;gap:6px;flex-wrap:wrap}
@@ -315,29 +314,6 @@ img,svg{display:block}
 
 body:not(.tv-mode) .long-letters{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
 body:not(.tv-mode) .long-letters span{width:26px;height:34px;font-size:18px}
-.auction-accounts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
-.auction-account{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--stroke);border-radius:14px;background:var(--surface);min-width:0}
-.auction-account.auction-self{border-color:#79a9ed}
-.account-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
-.auction-total{display:flex;flex-direction:column;gap:3px}
-.auction-total strong{font-size:30px;font-weight:800;line-height:1.05;color:var(--accent);font-variant-numeric:tabular-nums}
-.auction-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;border-top:1px solid var(--stroke);padding-top:8px}
-.auction-values>div{display:flex;flex-direction:column;gap:3px}
-.auction-values strong{font-size:18px;font-variant-numeric:tabular-nums}
-.auction-estimate{font-size:34px;font-weight:800;line-height:1}
-.auction-purchases{border-top:1px solid var(--stroke);padding-top:10px;display:grid;gap:8px}
-.auction-purchase{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--stroke)}
-.auction-purchase:last-child{border-bottom:0}
-.auction-purchase>div{min-width:0}
-.auction-purchase strong,.auction-purchase small{display:block;overflow-wrap:anywhere}
-.auction-purchase strong{font-size:13px}
-.auction-purchase>span{white-space:nowrap;font-weight:750}
-.auction-loss{color:var(--danger)}
-body:not(.tv-mode) .auction-accounts{grid-template-columns:minmax(0,1fr)}
-.television .auction-lot{gap:7px;min-height:0;padding:14px}
-.television .auction-account{padding:14px;gap:8px}
-.television .auction-total strong{font-size:35px}
-.television .tv-roster .auction-accounts{grid-template-columns:1fr}
 
 .word-list .word-pending{background:#473b27;color:#fcd58a}
 .word-list .word-rejected,.word-list .word-expired{background:#382c33;color:var(--danger)}

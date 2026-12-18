@@ -6,7 +6,6 @@ import RoomInfo from '../components/RoomInfo.vue'
 import GameSettings from '../components/GameSettings.vue'
 import Countdown from '../components/Countdown.vue'
 import Podium from '../components/Podium.vue'
-import AuctionAccounts from '../components/AuctionAccounts.vue'
 import Avatar from '../components/Avatar.vue'
 import Icon from '../components/Icon.vue'
 import UiButton from '../components/UiButton.vue'
@@ -24,8 +23,8 @@ const participants=computed(()=>props.state.players.filter(p=>p.participating))
 const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.rank)
 const selectedGame=computed(()=>gameInfo(props.state.mode))
 const partyActive=computed(()=>!!props.state.party)
-const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['BID','WORDS','WORD_REVIEW','FLEET_SETUP','FLEET_FIRE'].includes(props.state.party.stage)))
-const canSkipRound=computed(()=>!partyActive.value||['BID','WORDS'].includes(props.state.party.stage))
+const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['WORDS','WORD_REVIEW','FLEET_SETUP','FLEET_FIRE'].includes(props.state.party.stage)))
+const canSkipRound=computed(()=>!partyActive.value||['WORDS'].includes(props.state.party.stage))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
 const fleetSeconds=ref(30)
 const gameOpen=computed(()=>props.state.phase==='LOBBY'&&!props.state.locked)
@@ -72,8 +71,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
     </template>
     <template v-else-if="state.phase==='RESULTS'">
       <FleetBoard v-if="state.mode==='BATTLESHIP'" :state="state" :me="me" interactive disabled/>
-      <Podium :players="state.players" :unit="state.mode==='AUCTION'?'баланс':'очков'"/>
-      <AuctionAccounts v-if="state.mode==='AUCTION'" :state="state" :self="me.id" details/>
+      <Podium :players="state.players" unit="очков"/>
       <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
       <div v-if="me.host" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
     </template>

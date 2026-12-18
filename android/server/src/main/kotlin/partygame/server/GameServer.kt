@@ -246,7 +246,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "randomizeFleet" -> party.randomizeFleet(id,request.getString("gameId"),request.getInt("round"))
             "readyFleet" -> party.readyFleet(id,request.getString("gameId"),request.getInt("round"))
             "shootFleet" -> party.shootFleet(id,request.getString("gameId"),request.getInt("round"),request.getInt("cell"))
-            "bid" -> party.bid(id, request.getString("gameId"), request.getInt("round"), request.getInt("amount"))
             "word" -> party.word(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
             "confirmWords" -> {
                 val excluded = request.getJSONArray("excluded")
@@ -347,19 +346,12 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
         val games = JSONArray().put(JSONObject().put("id", "QUIZ").put("title", "Викторина").put("minimum", 2))
         PartyMode.supported.forEach { games.put(JSONObject().put("id", it.name).put("title", it.title).put("minimum", it.minimum).put("maximum", it.maximum).put("rounds", it.rounds)) }
-        val accounts = JSONObject()
-        extra?.accounts?.forEach { (id, account) ->
-            val purchases = JSONArray()
-            account.purchases.forEach { purchase -> purchases.put(JSONObject().put("round", purchase.round).put("title", purchase.title).put("price", purchase.price).put("value", purchase.value)) }
-            accounts.put(id, JSONObject().put("cash", account.cash).put("assets", account.assets).put("balance", account.balance).put("purchases", purchases))
-        }
         val partyData = extra?.let {
             JSONObject().put("stage", it.stage.name).put("prompt", it.prompt).put("choices", choices)
-                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.BID, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE))
+                .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE))
                 .put("board", JSONArray(it.board)).put("turn", it.turn ?: JSONObject.NULL).put("legalCells", JSONArray(it.legalCells))
-                .put("budgets", JSONObject(it.budgets)).put("colorWord", it.colorWord ?: JSONObject.NULL)
+                .put("colorWord", it.colorWord ?: JSONObject.NULL)
                 .put("ink", it.ink ?: JSONObject.NULL).put("letters", it.letters ?: JSONObject.NULL)
-                .put("accounts", accounts).put("estimate", it.estimate ?: JSONObject.NULL)
                 .put("signalAt", it.signalAt ?: JSONObject.NULL)
                 .put("fleets", JSONObject(it.fleets.mapValues { entry -> JSONArray(entry.value) }))
                 .put("shipsLeft",JSONObject(it.shipsLeft)).put("lastShot",it.lastShot ?: JSONObject.NULL).put("lastTarget",it.lastTarget ?: JSONObject.NULL)

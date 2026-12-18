@@ -5,7 +5,6 @@ import { privateGameKey, reactionSignalKey } from '../useGame.js'
 import Icon from './Icon.vue'
 import UiButton from './UiButton.vue'
 import RoundTimer from './RoundTimer.vue'
-import AuctionAccounts from './AuctionAccounts.vue'
 
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
@@ -20,9 +19,8 @@ const submitted=computed(()=>props.me?.answered)
 const ready=computed(()=>participating.value&&!props.disabled&&!submitted.value&&!props.state.paused)
 const privateData=computed(()=>personal?.value?.scope===privateKey(props.state,props.me?.id)?personal.value:null)
 const secretReady=computed(()=>!!privateData.value)
-const draft=ref(''), bidAmount=ref(0)
+const draft=ref('')
 const players=computed(()=>props.state.players.filter(p=>p.participating))
-const budget=computed(()=>props.state.party.budgets?.[props.me?.id]??0)
 const wordList=computed(()=>privateData.value?.words||[])
 const pendingWords=computed(()=>privateData.value?.pendingWords||[])
 const reviewWords=computed(()=>privateData.value?.reviewWords||[])
@@ -50,11 +48,11 @@ watch([wordList,pendingWords],([words,pending])=>{
     if(stage.value==='WORDS'&&!submitted.value)wordInput.value?.focus()
   }
 })
-const isDuel=computed(()=>['AUCTION','WORD_DUEL'].includes(mode.value))
-watch([()=>props.state.gameId,()=>props.state.round],()=>{draft.value='';bidAmount.value=0;lastSubmittedWord.value=''})
+const isDuel=computed(()=>mode.value==='WORD_DUEL')
+watch([()=>props.state.gameId,()=>props.state.round],()=>{draft.value='';lastSubmittedWord.value=''})
 const timed=computed(()=>props.state.party.timed)
-const duration=computed(()=>({SIGNAL:5,BID:20,WORDS:props.state.wordSeconds||45,WORD_REVIEW:60})[stage.value]||1)
-const labels={WAIT:'Ожидание сигнала',SIGNAL:'Сигнал',BID:'Ставки',WORDS:'Слова',WORD_REVIEW:'Проверка слов',REVEAL:'Результаты раунда'}
+const duration=computed(()=>({SIGNAL:5,WORDS:props.state.wordSeconds||45,WORD_REVIEW:60})[stage.value]||1)
+const labels={WAIT:'Ожидание сигнала',SIGNAL:'Сигнал',WORDS:'Слова',WORD_REVIEW:'Проверка слов',REVEAL:'Результаты раунда'}
 function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,round:props.state.round,...fields})}
 </script>
 <template>
@@ -66,17 +64,7 @@ function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,
     </div>
     <p v-if="state.paused" class="question-feedback">Игра на паузе</p>
     <template v-if="isDuel">
-      <template v-if="mode==='AUCTION'">
-        <h1 class="party-prompt">{{state.party.prompt}}</h1>
-        <div class="auction-lot"><Icon name="star" size="40"/><p v-if="stage==='REVEAL'">{{state.party.summary}}</p><template v-else><span class="eyebrow">Ориентировочная стоимость</span><strong class="auction-estimate">{{state.party.estimate||'—'}}</strong><p class="muted">Сделайте тайную ставку</p></template></div>
-        <AuctionAccounts :state="state" :self="me?.id" :details="interactive"/>
-        <form v-if="stage==='BID'&&participating&&!submitted" class="party-form" @submit.prevent="action('bid',{amount:bidAmount})">
-          <label class="field">Ваша ставка<input v-model.number="bidAmount" type="number" min="0" :max="budget" step="1" required></label>
-          <div class="grid grid-cols-2 gap-2"><UiButton :disabled="!ready" @click="action('bid',{amount:0})">Пропустить</UiButton><UiButton variant="primary" icon="arrow" type="submit" :disabled="!ready||!Number.isInteger(bidAmount)||bidAmount<=0||bidAmount>budget">Ставка</UiButton></div>
-        </form>
-        <p v-else-if="stage==='BID'" class="question-feedback waiting">{{submitted?'Ставка принята':'Игроки делают ставки'}}</p>
-      </template>
-      <template v-else-if="mode==='WORD_DUEL'">
+      <template v-if="mode==='WORD_DUEL'">
         <h1 class="party-prompt">{{stage==='WORD_REVIEW'?'Проверьте слова соперника':'Составьте слова'}}</h1>
         <div class="duel-letters long-letters" :style="{'--letter-count':state.party.letters?.length||10}"><span v-for="(letter,index) in state.party.letters" :key="index">{{letter}}</span></div>
         <form v-if="stage==='WORDS'&&participating&&!submitted" class="party-form" @submit.prevent="submitWord">
