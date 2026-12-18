@@ -32,4 +32,18 @@ object BattleshipLifecycle : PartyLifecycle {
         }
         true
     }
+
+    override fun publicState(context: PartyMatchContext) = with(context) {
+        PartyPublicState(
+            prompt = if (stage == PartyStage.FLEET_SETUP) "Расставьте корабли" else "Морской бой",
+            submitted = if (stage == PartyStage.FLEET_SETUP) votes.keys.toSet() else emptySet(),
+            turn = if (stage == PartyStage.FLEET_FIRE) entries["turn"] else null,
+            fleets = players.keys.associateWith { fleetMarks(it, false) },
+            shipsLeft = if (stage != PartyStage.FLEET_SETUP) players.keys.associateWith { remainingShips(it) } else emptyMap(),
+            lastShot = entries["lastShot"]?.toIntOrNull(),
+            lastTarget = entries["lastTarget"]
+        )
+    }
+
+    override fun privateState(context: PartyMatchContext, player: String) = PartyPrivate(fleet = context.fleet(player))
 }

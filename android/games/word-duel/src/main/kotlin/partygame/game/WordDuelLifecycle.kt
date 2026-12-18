@@ -16,4 +16,27 @@ object WordDuelLifecycle : PartyLifecycle {
         }
         true
     }
+
+    override fun publicState(context: PartyMatchContext) = with(context) {
+        PartyPublicState(
+            prompt = "Составляйте слова из букв",
+            submitted = when (stage) {
+                PartyStage.WORDS -> votes.keys.toSet()
+                PartyStage.WORD_REVIEW -> players.keys.filter(context::reviewComplete).toSet()
+                else -> emptySet()
+            },
+            letters = DuelContent.words[deck[round - 1]].first
+        )
+    }
+
+    override fun privateState(context: PartyMatchContext, player: String) = with(context) {
+        val words = submittedWords(player)
+        PartyPrivate(
+            words = words.filter { reviewStatus(player, it) != "rejected" },
+            pendingWords = words.filter { reviewStatus(player, it) == "rejected" }.map { WordReview(it, "rejected") },
+            reviewWords = if (stage == PartyStage.WORD_REVIEW) players.keys.filter { it != player }
+                .flatMap { owner -> submittedWords(owner).map { WordReview(it, reviewStatus(owner, it), knownWord(it)) } }
+                else emptyList()
+        )
+    }
 }

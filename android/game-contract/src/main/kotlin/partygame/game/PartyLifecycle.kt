@@ -1,6 +1,6 @@
 package partygame.game
 
-interface PartyLifecycle {
+interface PartyLifecycle : PartyViewProvider {
     fun deck(context: PartyMatchContext, rounds: Int): List<Int> =
         (0 until rounds).toList().shuffled(context.random)
 

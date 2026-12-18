@@ -17,4 +17,22 @@ object ReactionLifecycle : PartyLifecycle {
         }
         true
     }
+
+    override fun publicState(context: PartyMatchContext) = with(context) {
+        PartyPublicState(
+            prompt = when (stage) {
+                PartyStage.WAIT -> "Ждите сигнала"
+                PartyStage.SIGNAL -> "ЖМИ!"
+                else -> "Результаты реакции"
+            },
+            submitted = if (stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL)) taps.keys.toSet() else emptySet(),
+            signalAt = when (stage) {
+                PartyStage.WAIT -> deadline
+                PartyStage.SIGNAL -> deadline - ReactionRules.signalMillis
+                else -> null
+            }
+        )
+    }
+
+    override fun privateState(context: PartyMatchContext, player: String) = PartyPrivate()
 }

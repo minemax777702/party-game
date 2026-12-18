@@ -178,49 +178,35 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     fun view(): PartyView? {
         val current = mode ?: return null
         tick()
-        val submitted = when (stage) {
-            PartyStage.WAIT, PartyStage.SIGNAL -> taps.keys
-            PartyStage.WORDS -> votes.keys
-            PartyStage.WORD_REVIEW -> players.keys.filter(context::reviewComplete).toSet()
-            PartyStage.FLEET_SETUP -> votes.keys
-            PartyStage.REVEAL -> results.keys
-            else -> emptySet()
-        }
-        val prompt = when (current) {
-            PartyMode.REACTION -> when (stage) {
-                PartyStage.WAIT -> "Ждите сигнала"; PartyStage.SIGNAL -> "ЖМИ!"; else -> "Результаты реакции"
-            }
-            PartyMode.WORD_DUEL -> "Составляйте слова из букв"
-            PartyMode.BATTLESHIP -> if (stage == PartyStage.FLEET_SETUP) "Расставьте корабли" else "Морской бой"
-            else -> error("Игра удалена")
-        }
-        return PartyView(current, gameId, round, stage,
-            if (stage in listOf(PartyStage.WAIT, PartyStage.REVEAL, PartyStage.RESULTS)) 0 else (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
-            pausedAt != null, prompt, when (stage) {
-                PartyStage.REVEAL -> choices
-                else -> emptyList()
-            }, scores.toMap(), submitted.toSet(), if (stage == PartyStage.REVEAL) results.toMap() else emptyMap(), summary,
-            if (stage == PartyStage.FLEET_FIRE) entries["turn"] else null,
-            if (current == PartyMode.WORD_DUEL) DuelContent.words[deck[round - 1]].first else null,
-            if (current == PartyMode.REACTION) when (stage) {
-                PartyStage.WAIT -> deadline
-                PartyStage.SIGNAL -> deadline - ReactionRules.signalMillis
-                else -> null
-            } else null,
-            if (current == PartyMode.BATTLESHIP) players.keys.associateWith { context.fleetMarks(it,false) } else emptyMap(),
-            if (current == PartyMode.BATTLESHIP && stage != PartyStage.FLEET_SETUP) players.keys.associateWith { context.remainingShips(it) } else emptyMap(),
-            if (current == PartyMode.BATTLESHIP) entries["lastShot"]?.toIntOrNull() else null,
-            if (current == PartyMode.BATTLESHIP) entries["lastTarget"] else null)
+        val publicState = rules().publicState(context)
+        return PartyView(
+            mode = current,
+            gameId = gameId,
+            round = round,
+            stage = stage,
+            remaining = if (stage in listOf(PartyStage.WAIT, PartyStage.REVEAL, PartyStage.RESULTS)) 0 else
+                (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
+            paused = pausedAt != null,
+            prompt = publicState.prompt,
+            choices = if (stage == PartyStage.REVEAL) choices else emptyList(),
+            scores = scores.toMap(),
+            submitted = if (stage == PartyStage.REVEAL) results.keys.toSet() else publicState.submitted,
+            results = if (stage == PartyStage.REVEAL) results.toMap() else emptyMap(),
+            summary = summary,
+            turn = publicState.turn,
+            letters = publicState.letters,
+            signalAt = publicState.signalAt,
+            fleets = publicState.fleets,
+            shipsLeft = publicState.shipsLeft,
+            lastShot = publicState.lastShot,
+            lastTarget = publicState.lastTarget
+        )
     }
 
     fun privateView(player: String): PartyPrivate? {
         if (!active || player !in players) return null
         tick()
-        return PartyPrivate(if (mode == PartyMode.WORD_DUEL) context.submittedWords(player).filter { context.reviewStatus(player, it) != "rejected" } else emptyList(),
-            if (mode == PartyMode.WORD_DUEL) context.submittedWords(player).filter { context.reviewStatus(player, it) == "rejected" }.map { WordReview(it, "rejected") } else emptyList(),
-            if (mode == PartyMode.WORD_DUEL && stage == PartyStage.WORD_REVIEW) players.keys.filter { it != player }
-                .flatMap { owner -> context.submittedWords(owner).map { WordReview(it, context.reviewStatus(owner, it), context.knownWord(it)) } } else emptyList(),
-            if (mode == PartyMode.BATTLESHIP) context.fleet(player) else emptyList())
+        return rules().privateState(context, player)
     }
 
     fun checkpoint(): PartyCheckpoint? {
