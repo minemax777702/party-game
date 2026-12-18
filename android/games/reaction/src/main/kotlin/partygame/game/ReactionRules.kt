@@ -1,6 +1,6 @@
 package partygame.game
 
-internal object ReactionRules {
+object ReactionRules {
     const val signalMillis = 5000L
 
     fun results(players: Set<String>, taps: Map<String, Long>): Map<String, PartyRoundResult> {

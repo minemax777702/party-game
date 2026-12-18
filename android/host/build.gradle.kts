@@ -25,10 +25,7 @@ android {
         }
     }
     sourceSets {
-        getByName("main").java.srcDirs("../lobby/src/main/kotlin", "../game-engine/src/main/kotlin", "../server/src/main/kotlin", "../games/quiz/src/main/kotlin", "../games/word-duel/src/main/kotlin", "../games/battleship/src/main/kotlin", "../games/reaction/src/main/kotlin")
         getByName("main").assets.srcDir("../../web/dist")
-        getByName("main").java.srcDir(layout.buildDirectory.dir("generated/wordDictionary"))
-        getByName("test").java.srcDirs("../lobby/src/test/kotlin", "../game-engine/src/test/kotlin", "../games/quiz/src/test/kotlin", "../games/word-duel/src/test/kotlin", "../games/battleship/src/test/kotlin", "../games/reaction/src/test/kotlin")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -39,8 +36,10 @@ android {
 dependencies {
     implementation("androidx.core:core:1.13.1")
     testImplementation("junit:junit:4.13.2")
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
-    implementation("org.java-websocket:Java-WebSocket:1.5.7")
+    implementation(project(":server"))
+    testImplementation(project(":lobby"))
+    testImplementation(project(":quiz"))
+    testImplementation(project(":game-engine"))
     implementation("com.google.zxing:core:3.5.3")
 }
 
@@ -57,15 +56,4 @@ val buildWeb by tasks.registering(Exec::class) {
     inputs.file(webDirectory.file("index.html"))
     outputs.dir(webDirectory.dir("dist"))
 }
-val dictionaryOutput = layout.buildDirectory.file("generated/wordDictionary/GeneratedWordDictionary.kt")
-val generateWordDictionary by tasks.registering(Exec::class) {
-    workingDir(webDirectory.asFile)
-    commandLine("node", "scripts/generate-word-dictionary.js", dictionaryOutput.get().asFile.absolutePath)
-    inputs.files(webDirectory.file("scripts/generate-word-dictionary.js"),
-        webDirectory.file("scripts/word-dictionary.js"), webDirectory.file("scripts/word-sources.json"))
-    outputs.file(dictionaryOutput)
-}
-tasks.named("preBuild") { dependsOn(buildWeb, generateWordDictionary) }
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    dependsOn(generateWordDictionary)
-}
+tasks.named("preBuild") { dependsOn(buildWeb) }

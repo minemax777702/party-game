@@ -1,40 +1,7 @@
 package partygame.game
 
-import java.io.Serializable
 import java.util.UUID
 import kotlin.random.Random
-
-enum class PartyMode(val title: String, val minimum: Int, val rounds: Int, val maximum: Int = 8) {
-    REACTION("Битва на реакцию", 2, 5),
-    WORD_DUEL("Словесная дуэль", 2, 5, 2),
-    BATTLESHIP("Морской бой", 2, 200, 2);
-    companion object {
-        val supported = listOf(REACTION, WORD_DUEL, BATTLESHIP)
-    }
-}
-
-enum class PartyStage { WAIT, SIGNAL, WORDS, WORD_REVIEW, FLEET_SETUP, FLEET_FIRE, REVEAL, RESULTS }
-data class PartyChoice(val id: String, val text: String, val owner: String? = null, val truth: Boolean = false) : Serializable
-data class PartyRoundResult(val points: Int, val message: String) : Serializable
-data class PartyCheckpoint(
-    val mode: PartyMode, val gameId: String, val round: Int, val stage: PartyStage,
-    val remaining: Long, val players: Map<String, String>, val scores: Map<String, Int>,
-    val deck: List<Int>, val entries: Map<String, String>, val votes: Map<String, String>,
-    val taps: Map<String, Long>, val choices: List<PartyChoice>,
-    val results: Map<String, PartyRoundResult>, val summary: String
-) : Serializable
-data class PartyView(
-    val mode: PartyMode, val gameId: String, val round: Int, val stage: PartyStage,
-    val remaining: Long, val paused: Boolean, val prompt: String, val choices: List<PartyChoice>,
-    val scores: Map<String, Int>, val submitted: Set<String>, val results: Map<String, PartyRoundResult>,
-    val summary: String,
-    val turn: String? = null,
-    val letters: String? = null,
-    val signalAt: Long? = null,
-    val fleets: Map<String, List<String>> = emptyMap(), val shipsLeft: Map<String, Int> = emptyMap(), val lastShot: Int? = null, val lastTarget: String? = null
-)
-data class WordReview(val word: String, val status: String, val known: Boolean = false)
-data class PartyPrivate(val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList(), val fleet: List<List<Int>> = emptyList())
 
 class PartyMatch(private val clock: () -> Long, private val random: Random = Random.Default,
     private val isLearnedWord: (String) -> Boolean = { false },
@@ -55,6 +22,58 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     private var choices = emptyList<PartyChoice>()
     private var results = linkedMapOf<String, PartyRoundResult>()
     private var summary = ""
+    private val context = object : PartyMatchContext {
+        override val clock: () -> Long
+            get() = this@PartyMatch.clock
+        override val random: kotlin.random.Random
+            get() = this@PartyMatch.random
+        override val isLearnedWord: (String) -> Boolean
+            get() = this@PartyMatch.isLearnedWord
+        override val rememberWords: (Set<String>) -> Unit
+            get() = this@PartyMatch.rememberWords
+        override var mode: PartyMode?
+            get() = this@PartyMatch.mode
+            set(value) { this@PartyMatch.mode = value }
+        override var round: Int
+            get() = this@PartyMatch.round
+            set(value) { this@PartyMatch.round = value }
+        override var stage: PartyStage
+            get() = this@PartyMatch.stage
+            set(value) { this@PartyMatch.stage = value }
+        override var deadline: Long
+            get() = this@PartyMatch.deadline
+            set(value) { this@PartyMatch.deadline = value }
+        override var players: LinkedHashMap<String, String>
+            get() = this@PartyMatch.players
+            set(value) { this@PartyMatch.players = value }
+        override var scores: LinkedHashMap<String, Int>
+            get() = this@PartyMatch.scores
+            set(value) { this@PartyMatch.scores = value }
+        override var deck: List<Int>
+            get() = this@PartyMatch.deck
+            set(value) { this@PartyMatch.deck = value }
+        override var entries: LinkedHashMap<String, String>
+            get() = this@PartyMatch.entries
+            set(value) { this@PartyMatch.entries = value }
+        override var votes: LinkedHashMap<String, String>
+            get() = this@PartyMatch.votes
+            set(value) { this@PartyMatch.votes = value }
+        override var taps: LinkedHashMap<String, Long>
+            get() = this@PartyMatch.taps
+            set(value) { this@PartyMatch.taps = value }
+        override var choices: List<PartyChoice>
+            get() = this@PartyMatch.choices
+            set(value) { this@PartyMatch.choices = value }
+        override var summary: String
+            get() = this@PartyMatch.summary
+            set(value) { this@PartyMatch.summary = value }
+        override val fleetSeconds: Int
+            get() = this@PartyMatch.fleetSeconds
+        override fun transition(next: PartyStage, duration: Long) = this@PartyMatch.transition(next, duration)
+        override fun validate(player: String, match: String, currentRound: Int) = this@PartyMatch.validate(player, match, currentRound)
+        override fun award(player: String, points: Int, message: String) = this@PartyMatch.award(player, points, message)
+    }
+
     val active: Boolean get() = mode != null
     var wordSeconds: Int = 45
         private set
@@ -114,16 +133,16 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.WAIT -> {
                 stage = PartyStage.SIGNAL
                 deadline += ReactionRules.signalMillis
-                if (taps.size == players.size) revealReaction()
+                if (taps.size == players.size) context.revealReaction()
             }
-            PartyStage.SIGNAL -> revealReaction()
-            PartyStage.WORDS -> beginWordReview()
-            PartyStage.WORD_REVIEW -> revealWords()
+            PartyStage.SIGNAL -> context.revealReaction()
+            PartyStage.WORDS -> context.beginWordReview()
+            PartyStage.WORD_REVIEW -> context.revealWords()
             PartyStage.FLEET_SETUP -> {
                 for (id in players.keys) if (id !in votes) {
-                    if (FleetRules.valid(fleet(id))) votes[id] = "ready"
+                    if (FleetRules.valid(context.fleet(id))) votes[id] = "ready"
                 }
-                if (votes.size == players.size) beginFleet()
+                if (votes.size == players.size) context.beginFleet()
                 else {
                     val winner = players.keys.singleOrNull { it in votes }
                     if (winner != null) scores[winner] = 20
@@ -134,7 +153,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             PartyStage.FLEET_FIRE -> {
                 val id = entries.getValue("turn")
                 summary = "${players.getValue(id)} · время хода истекло"
-                entries["turn"] = opponent(id)
+                entries["turn"] = context.opponent(id)
                 entries.remove("lastShot")
                 entries.remove("lastTarget")
                 transition(PartyStage.FLEET_FIRE,fleetSeconds * 1000L)
@@ -150,150 +169,17 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         check(pausedAt == null) { "Игра на паузе" }
     }
 
-    fun tap(player: String, match: String, currentRound: Int) {
-        validate(player, match, currentRound)
-        check(mode == PartyMode.REACTION && stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL))
-        check(player !in taps) { "Нажатие уже принято" }
-        taps[player] = if (stage == PartyStage.WAIT) -1 else (ReactionRules.signalMillis - (deadline - clock())).coerceIn(0, ReactionRules.signalMillis)
-        if (stage == PartyStage.SIGNAL && taps.size == players.size) revealReaction()
-    }
+    fun tap(player: String, match: String, currentRound: Int) = context.gameTap(player, match, currentRound)
 
-    private fun opponent(id: String): String = players.keys.single { it != id }
-    private fun fleet(id: String): List<List<Int>> = entries["fleet:$id"]?.split(";")?.filter { it.isNotEmpty() }?.map { ship -> ship.split(",").map(String::toInt) }.orEmpty()
-    private fun saveFleet(id: String, ships: List<List<Int>>) { entries["fleet:$id"] = ships.joinToString(";") { it.joinToString(",") } }
-    private fun shots(id: String): Set<Int> = entries["shots:$id"]?.split(",")?.filter { it.isNotEmpty() }?.map(String::toInt)?.toSet().orEmpty()
-    private fun fleetMarks(id: String, own: Boolean): List<String> = FleetRules.marks(fleet(id),shots(id),own)
-    private fun remainingShips(id: String): Int = fleet(id).count { ship -> !ship.all(shots(id)::contains) }
-    fun arrangeFleet(player: String, match: String, currentRound: Int, ships: List<List<Int>>) {
-        validate(player,match,currentRound)
-        check(stage == PartyStage.FLEET_SETUP && player !in votes)
-        require(FleetRules.valid(ships,false)) { "Корабли пересекаются, соприкасаются или выходят за поле" }
-        saveFleet(player,ships)
-    }
-    fun randomizeFleet(player: String, match: String, currentRound: Int) {
-        arrangeFleet(player,match,currentRound,FleetRules.randomFleet(random))
-    }
-    fun readyFleet(player: String, match: String, currentRound: Int) {
-        validate(player,match,currentRound)
-        check(stage == PartyStage.FLEET_SETUP && player !in votes)
-        require(FleetRules.valid(fleet(player))) { "Расставьте все 10 кораблей" }
-        votes[player] = "ready"
-        if (votes.size == players.size) beginFleet()
-    }
-    private fun beginFleet() {
-        entries["turn"] = players.keys.random(random)
-        transition(PartyStage.FLEET_FIRE,fleetSeconds * 1000L)
-    }
-    fun shootFleet(player: String, match: String, currentRound: Int, cell: Int) {
-        validate(player,match,currentRound)
-        check(stage == PartyStage.FLEET_FIRE && entries["turn"] == player) { "Сейчас ход другого игрока" }
-        fire(player,cell)
-    }
-    private fun fire(player: String, cell: Int) {
-        val target = opponent(player)
-        require(cell in 0..99 && fleetMarks(target,false)[cell] == "unknown") { "Выберите свободную клетку" }
-        val ships = fleet(target)
-        val hits = shots(target) + cell
-        entries["shots:$target"] = hits.joinToString(",")
-        entries["lastShot"] = cell.toString()
-        entries["lastTarget"] = target
-        val hit = ships.any { cell in it }
-        val sunk = ships.any { cell in it && it.all(hits::contains) }
-        summary = "${players.getValue(player)} · ${"АБВГДЕЖЗИК"[cell%10]}${cell/10+1}: " + when { sunk -> "Потоплен"; hit -> "Попадание"; else -> "Мимо" }
-        if (hit) scores[player] = scores.getValue(player) + 1
-        if (remainingShips(target) == 0) {
-            summary = "Победитель: ${players.getValue(player)}"
-            transition(PartyStage.RESULTS)
-        } else {
-            if (!hit) entries["turn"] = target
-            round++
-            transition(PartyStage.FLEET_FIRE,fleetSeconds * 1000L)
-        }
-    }
+    fun arrangeFleet(player: String, match: String, currentRound: Int, ships: List<List<Int>>) = context.gameArrangeFleet(player, match, currentRound, ships)
+    fun randomizeFleet(player: String, match: String, currentRound: Int) = context.gameRandomizeFleet(player, match, currentRound)
+    fun readyFleet(player: String, match: String, currentRound: Int) = context.gameReadyFleet(player, match, currentRound)
+    fun shootFleet(player: String, match: String, currentRound: Int, cell: Int) = context.gameShootFleet(player, match, currentRound, cell)
 
-    private fun wordList(player: String): List<String> = entries[player]?.split("|")?.filter { it.isNotEmpty() }.orEmpty()
+    fun confirmWords(player: String, match: String, currentRound: Int, excluded: List<String>) = context.gameConfirmWords(player, match, currentRound, excluded)
+    fun word(player: String, match: String, currentRound: Int, input: String) = context.gameWord(player, match, currentRound, input)
+    fun doneWords(player: String, match: String, currentRound: Int) = context.gameDoneWords(player, match, currentRound)
 
-    private fun submittedWords(player: String): List<String> =
-        (wordList(player) + entries["pending:$player"]?.split("|").orEmpty().filter { it.isNotEmpty() }).distinct()
-
-    private fun reviewKey(owner: String, word: String) = "review:$owner:$word"
-
-    private fun reviewStatus(owner: String, word: String): String =
-        votes[reviewKey(owner, word)] ?: if (stage in listOf(PartyStage.REVEAL, PartyStage.RESULTS)) "accepted" else "pending"
-
-    private fun knownWord(word: String): Boolean =
-        word in DuelContent.words[deck[round - 1]].second || isLearnedWord(word)
-
-    private fun beginWordReview() {
-        votes.clear()
-        if (players.keys.any { submittedWords(it).isNotEmpty() }) transition(PartyStage.WORD_REVIEW, 60_000)
-        else revealWords()
-    }
-
-    private fun reviewComplete(player: String): Boolean = votes[player] == "confirmed"
-
-    fun confirmWords(player: String, match: String, currentRound: Int, excluded: List<String>) {
-        validate(player, match, currentRound)
-        check(stage == PartyStage.WORD_REVIEW && mode == PartyMode.WORD_DUEL)
-        check(!reviewComplete(player)) { "Список уже подтверждён" }
-        val owner = players.keys.single { it != player }
-        val words = submittedWords(owner)
-        require(excluded.size == excluded.distinct().size && excluded.all { it in words }) {
-            "В списке есть недоступные слова"
-        }
-        val rejected = excluded.toSet()
-        for (word in words) votes[reviewKey(owner, word)] = if (word in rejected) "rejected" else "accepted"
-        votes[player] = "confirmed"
-        if (players.keys.all(::reviewComplete)) {
-            val accepted = players.keys.flatMap { id ->
-                submittedWords(id).filter { reviewStatus(id, it) == "accepted" }
-            }.toSet()
-            val disputed = players.keys.flatMap { id ->
-                submittedWords(id).filter { reviewStatus(id, it) == "rejected" }
-            }.toSet()
-            rememberWords(accepted - disputed)
-            revealWords()
-        }
-    }
-
-    fun word(player: String, match: String, currentRound: Int, input: String) {
-        validate(player, match, currentRound)
-        check(stage == PartyStage.WORDS && player !in votes)
-        val text = input.trim().lowercase(java.util.Locale.ROOT).replace('ё','е')
-        val puzzle = DuelContent.words[deck[round - 1]]
-        require(text.length in 3..puzzle.first.length && text.all { it in 'а'..'я' }) { "Введите слово из русских букв, не короче трёх символов" }
-        require(text !in submittedWords(player)) { "Вы уже ввели это слово" }
-        val available = puzzle.first.lowercase(java.util.Locale.ROOT).replace('ё', 'е').groupingBy { it }.eachCount()
-        require(text.groupingBy { it }.eachCount().all { (letter, count) -> count <= (available[letter] ?: 0) }) { "В исходном слове недостаточно таких букв" }
-        require(submittedWords(player).size < 100) { "Лимит слов за раунд — 100" }
-        entries[player] = (submittedWords(player) + text).joinToString("|")
-        entries.remove("pending:$player")
-    }
-
-    fun doneWords(player: String, match: String, currentRound: Int) {
-        validate(player, match, currentRound)
-        check(stage == PartyStage.WORDS && player !in votes)
-        votes[player] = "done"
-        if (votes.size == players.size) beginWordReview()
-    }
-
-    private fun revealWords() {
-        for (id in players.keys) {
-            val words = submittedWords(id).filter { reviewStatus(id, it) != "rejected" }
-            award(id, words.sumOf { it.length * 10 }, "Слов: ${words.size}")
-        }
-        choices = players.keys.map { id -> PartyChoice(id, "Слов: ${submittedWords(id).count { reviewStatus(id, it) != "rejected" }}", id) }
-        summary = "10 очков за каждую букву принятого слова"
-        transition(PartyStage.REVEAL)
-    }
-
-    private fun revealReaction() {
-        ReactionRules.results(players.keys, taps).forEach { (id, result) ->
-            award(id, result.points, result.message)
-        }
-        summary = ReactionRules.summary(players, taps)
-        transition(PartyStage.REVEAL)
-    }
 
     private fun award(player: String, points: Int, message: String) {
         scores[player] = scores.getValue(player) + points
@@ -315,7 +201,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         tick()
         check(pausedAt == null)
         when (stage) {
-            PartyStage.WORDS -> beginWordReview()
+            PartyStage.WORDS -> context.beginWordReview()
             else -> error("Пропуск недоступен")
         }
     }
@@ -332,7 +218,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         val submitted = when (stage) {
             PartyStage.WAIT, PartyStage.SIGNAL -> taps.keys
             PartyStage.WORDS -> votes.keys
-            PartyStage.WORD_REVIEW -> players.keys.filter(::reviewComplete).toSet()
+            PartyStage.WORD_REVIEW -> players.keys.filter(context::reviewComplete).toSet()
             PartyStage.FLEET_SETUP -> votes.keys
             PartyStage.REVEAL -> results.keys
             else -> emptySet()
@@ -358,8 +244,8 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
                 PartyStage.SIGNAL -> deadline - ReactionRules.signalMillis
                 else -> null
             } else null,
-            if (current == PartyMode.BATTLESHIP) players.keys.associateWith { fleetMarks(it,false) } else emptyMap(),
-            if (current == PartyMode.BATTLESHIP && stage != PartyStage.FLEET_SETUP) players.keys.associateWith { remainingShips(it) } else emptyMap(),
+            if (current == PartyMode.BATTLESHIP) players.keys.associateWith { context.fleetMarks(it,false) } else emptyMap(),
+            if (current == PartyMode.BATTLESHIP && stage != PartyStage.FLEET_SETUP) players.keys.associateWith { context.remainingShips(it) } else emptyMap(),
             if (current == PartyMode.BATTLESHIP) entries["lastShot"]?.toIntOrNull() else null,
             if (current == PartyMode.BATTLESHIP) entries["lastTarget"] else null)
     }
@@ -367,11 +253,11 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     fun privateView(player: String): PartyPrivate? {
         if (!active || player !in players) return null
         tick()
-        return PartyPrivate(if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) != "rejected" } else emptyList(),
-            if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) == "rejected" }.map { WordReview(it, "rejected") } else emptyList(),
+        return PartyPrivate(if (mode == PartyMode.WORD_DUEL) context.submittedWords(player).filter { context.reviewStatus(player, it) != "rejected" } else emptyList(),
+            if (mode == PartyMode.WORD_DUEL) context.submittedWords(player).filter { context.reviewStatus(player, it) == "rejected" }.map { WordReview(it, "rejected") } else emptyList(),
             if (mode == PartyMode.WORD_DUEL && stage == PartyStage.WORD_REVIEW) players.keys.filter { it != player }
-                .flatMap { owner -> submittedWords(owner).map { WordReview(it, reviewStatus(owner, it), knownWord(it)) } } else emptyList(),
-            if (mode == PartyMode.BATTLESHIP) fleet(player) else emptyList())
+                .flatMap { owner -> context.submittedWords(owner).map { WordReview(it, context.reviewStatus(owner, it), context.knownWord(it)) } } else emptyList(),
+            if (mode == PartyMode.BATTLESHIP) context.fleet(player) else emptyList())
     }
 
     fun checkpoint(): PartyCheckpoint? {
