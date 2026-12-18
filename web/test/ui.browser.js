@@ -181,7 +181,6 @@ try {
   }
   const duelPlayers=partyPlayers.slice(0,2)
   for(const [mode,stage,data] of [
-    ['AUCTION','BID',{prompt:'Старинные часы',budgets:{p0:500,p1:400},estimate:'100–149',accounts:{p0:{cash:500,assets:0,balance:500,purchases:[]},p1:{cash:400,assets:150,balance:550,purchases:[{round:1,title:'Монета',price:100,value:150}]}}}],
     ['WORD_DUEL','WORDS',{letters:'ДЕЛОПРОИЗВОДСТВО'}],
   ]){
     const value=partyState(mode,stage,{players:duelPlayers})

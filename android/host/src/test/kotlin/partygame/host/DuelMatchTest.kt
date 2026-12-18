@@ -8,34 +8,9 @@ import kotlin.random.Random
 class DuelMatchTest {
     private val players = linkedMapOf("a" to "Анна", "b" to "Борис")
 
-    @Test fun secretAuctionBudgetAndTie() {
-        val game = PartyMatch({ 0L }, Random(9))
-        game.start(PartyMode.AUCTION, players)
-        val id = game.view()!!.gameId
-        assertTrue(runCatching { game.bid("a", id, 1, 501) }.isFailure)
-        game.bid("a", id, 1, 90)
-        assertTrue(game.view()!!.results.isEmpty())
-        assertEquals(500, game.view()!!.budgets["a"])
-        assertEquals(500, game.view()!!.scores["a"])
-        assertTrue(game.view()!!.accounts.getValue("a").purchases.isEmpty())
-        game.bid("b", id, 1, 80)
-        assertEquals(500, game.view()!!.budgets["b"])
-        val account = game.view()!!.accounts.getValue("a")
-        assertEquals(90, account.purchases.single().price)
-        assertEquals(account.purchases.single().value, account.assets)
-        assertEquals(410 + account.assets, account.balance)
-        assertEquals(account.balance, account.cash)
-        assertEquals(account.balance, game.view()!!.budgets["a"])
-        assertEquals(account.balance, game.view()!!.scores["a"])
-        game.next()
-        game.bid("a", id, 2, account.balance)
-        game.bid("b", id, 2, 0)
-        val nextAccount = game.view()!!.accounts.getValue("a")
-        assertEquals(nextAccount.purchases.last().value, nextAccount.balance)
-        assertEquals(500, game.view()!!.budgets["b"])
-        val restored = PartyMatch({ 0L })
-        restored.restore(game.checkpoint()!!)
-        assertEquals(nextAccount, restored.view()!!.accounts.getValue("a"))
+    @Test fun retiredAuctionCannotStart() {
+        assertFalse(PartyMode.AUCTION in PartyMode.supported)
+        assertTrue(runCatching { PartyMatch({ 0L }).start(PartyMode.AUCTION, players) }.isFailure)
     }
 
     @Test fun wordsRejectUnknownAndDuplicate() {
@@ -109,13 +84,13 @@ class DuelMatchTest {
     }
 
     @Test fun duelsRejectMoreThanTwoPlayers() {
-        for (mode in listOf(PartyMode.AUCTION, PartyMode.WORD_DUEL, PartyMode.BATTLESHIP)) {
+        for (mode in listOf(PartyMode.WORD_DUEL, PartyMode.BATTLESHIP)) {
             assertTrue(runCatching { PartyMatch({ 0L }).start(mode, players + ("c" to "Саша")) }.isFailure)
         }
     }
 
     @Test fun timedDuelsComplete() {
-        for (mode in listOf(PartyMode.AUCTION, PartyMode.WORD_DUEL)) {
+        for (mode in listOf(PartyMode.WORD_DUEL)) {
             var now = 0L
             val game = PartyMatch({ now }, Random(8))
             game.start(mode, players)

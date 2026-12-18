@@ -16,7 +16,7 @@ enum class PartyMode(val title: String, val minimum: Int, val rounds: Int, val m
     BATTLESHIP("Морской бой", 2, 200, 2);
     // Retired identifiers remain only to deserialize pre-0.7 checkpoints.
     companion object {
-        val supported = listOf(REACTION, AUCTION, WORD_DUEL, BATTLESHIP)
+        val supported = listOf(REACTION, WORD_DUEL, BATTLESHIP)
     }
 }
 

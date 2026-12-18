@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { games, gameInfo, privateKey } from '../src/games.js'
-test('five games with defined participant limits',()=>{
-  assert.equal(games.length,5)
-  assert.deepEqual(games.map(game=>game.id),['QUIZ','REACTION','AUCTION','WORD_DUEL','BATTLESHIP'])
+import { games, gameInfo, gameTitle, privateKey } from '../src/games.js'
+test('four games with defined participant limits',()=>{
+  assert.equal(games.length,4)
+  assert.deepEqual(games.map(game=>game.id),['QUIZ','REACTION','WORD_DUEL','BATTLESHIP'])
   assert.equal(gameInfo('UNKNOWN').id,'QUIZ')
+  assert.equal(gameInfo('AUCTION').id,'QUIZ')
+  assert.equal(gameTitle('AUCTION'),'Аукцион')
 })
 test('private data scoped to room, player, round and phase',()=>{
   const state={roomId:'room',gameId:'game',round:1,party:{stage:'WORDS'}}
