@@ -1,6 +1,8 @@
 package partygame.game
 
 object BattleshipLifecycle : PartyLifecycle {
+    override fun defaultSettings(): PartyGameSettings = BattleshipSettings()
+
     override fun open(context: PartyMatchContext) = with(context) {
         transition(PartyStage.FLEET_SETUP, 120_000)
     }

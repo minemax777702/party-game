@@ -17,8 +17,7 @@ interface PartyMatchContext {
     var taps: LinkedHashMap<String, Long>
     var choices: List<PartyChoice>
     var summary: String
-    val wordSeconds: Int
-    val fleetSeconds: Int
+    fun settings(mode: PartyMode): PartyGameSettings
     fun transition(next: PartyStage, duration: Long = 0)
     fun validate(player: String, match: String, currentRound: Int)
     fun award(player: String, points: Int, message: String)

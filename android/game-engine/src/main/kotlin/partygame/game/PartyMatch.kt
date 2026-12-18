@@ -67,32 +67,27 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         override var summary: String
             get() = this@PartyMatch.summary
             set(value) { this@PartyMatch.summary = value }
-        override val wordSeconds: Int
-            get() = this@PartyMatch.wordSeconds
-        override val fleetSeconds: Int
-            get() = this@PartyMatch.fleetSeconds
+        override fun settings(mode: PartyMode): PartyGameSettings = gameSettings.getValue(mode)
         override fun transition(next: PartyStage, duration: Long) = this@PartyMatch.transition(next, duration)
         override fun validate(player: String, match: String, currentRound: Int) = this@PartyMatch.validate(player, match, currentRound)
         override fun award(player: String, points: Int, message: String) = this@PartyMatch.award(player, points, message)
     }
 
     val active: Boolean get() = mode != null
-    var wordSeconds: Int = 45
-        private set
+    private val gameSettings = PartyLifecycleRegistry.defaultSettings().toMutableMap()
 
-    var fleetSeconds: Int = 30
-        private set
-    fun configureFleet(seconds: Int) {
-        check(!active)
-        require(seconds in listOf(15, 20, 30, 45, 60))
-        fleetSeconds = seconds
+    val wordSeconds: Int get() = context.wordSeconds
+    val fleetSeconds: Int get() = context.fleetSeconds
+
+    fun configure(mode: PartyMode, settings: PartyGameSettings) {
+        check(!active) { "Изменить настройки можно только в лобби" }
+        require(PartyLifecycleRegistry.get(mode).defaultSettings()::class == settings::class)
+        gameSettings[mode] = settings
     }
 
-    fun configureWordSeconds(seconds: Int) {
-        check(!active) { "Изменить время можно только в лобби" }
-        require(seconds in listOf(30, 45, 60, 90, 120, 180)) { "Недопустимое время раунда" }
-        wordSeconds = seconds
-    }
+    fun configureFleet(seconds: Int) = configure(PartyMode.BATTLESHIP, BattleshipSettings(seconds))
+
+    fun configureWordSeconds(seconds: Int) = configure(PartyMode.WORD_DUEL, WordDuelSettings(seconds))
 
     fun start(selected: PartyMode, participants: Map<String, String>) {
         check(!active)

@@ -1,6 +1,8 @@
 package partygame.game
 
 object WordDuelLifecycle : PartyLifecycle {
+    override fun defaultSettings(): PartyGameSettings = WordDuelSettings()
+
     override fun deck(context: PartyMatchContext, rounds: Int): List<Int> =
         DuelContent.wordDeck.shuffled(context.random).take(rounds)
 

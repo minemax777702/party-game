@@ -7,6 +7,8 @@ internal object PartyLifecycleRegistry {
         PartyMode.BATTLESHIP to BattleshipLifecycle
     )
 
+    fun defaultSettings(): Map<PartyMode, PartyGameSettings> = games.mapValues { it.value.defaultSettings() }
+
     fun get(mode: PartyMode): PartyLifecycle =
         requireNotNull(games[mode]) { "Игра недоступна" }
 }
