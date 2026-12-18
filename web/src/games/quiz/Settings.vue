@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, watch } from 'vue'
-import UiButton from './UiButton.vue'
+import UiButton from '../../components/UiButton.vue'
 const props = defineProps({ state: Object, disabled: Boolean })
 const emit = defineEmits(['save'])
 const form = reactive({ ...props.state.settings })

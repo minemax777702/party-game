@@ -1,9 +1,8 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { gameBoard } from '../games/registry.js'
+import { gameBoard, gameSettings } from '../games/registry.js'
 import Players from '../components/Players.vue'
 import RoomInfo from '../components/RoomInfo.vue'
-import GameSettings from '../components/GameSettings.vue'
 import Countdown from '../components/Countdown.vue'
 import Podium from '../components/Podium.vue'
 import Avatar from '../components/Avatar.vue'
@@ -14,17 +13,17 @@ import { rank, invitationCode } from '../state.js'
 import { games, gameInfo, gameTitle } from '../games.js'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean})
 const emit=defineEmits(['command'])
-const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35),wordSeconds=ref(45)
+const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
 try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Number(localStorage.getItem('party-avatar'))||0}catch{}
 const ready=computed(()=>!props.pending&&props.online)
 const participants=computed(()=>props.state.players.filter(p=>p.participating))
 const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.rank)
 const selectedGame=computed(()=>gameInfo(props.state.mode))
+const selectedSettings=computed(()=>gameSettings(selectedGame.value.id))
 const partyActive=computed(()=>!!props.state.party)
 const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['WORDS','WORD_REVIEW','FLEET_SETUP','FLEET_FIRE'].includes(props.state.party.stage)))
 const canSkipRound=computed(()=>!partyActive.value||['WORDS'].includes(props.state.party.stage))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
-const fleetSeconds=ref(30)
 const gameOpen=computed(()=>props.state.phase==='LOBBY'&&!props.state.locked)
 const difficulty={mixed:'Смешанная',easy:'Лёгкая',medium:'Средняя',hard:'Сложная'}
 function send(action,fields={}) {
@@ -32,11 +31,11 @@ function send(action,fields={}) {
   emit('command',action,fields)
 }
 function openDictionary(){location.href='partygame://dictionary'}
-function open(which){if(which==='fleetSettings'){fleetSeconds.value=props.state.fleetSeconds||30;}if(which==='music')volume.value=props.state.musicVolume;if(which==='wordSettings')wordSeconds.value=props.state.wordSeconds||45;modal.value=which}
+function open(which){if(which==='music')volume.value=props.state.musicVolume;modal.value=which}
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
-watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games','wordSettings','fleetSettings'].includes(modal.value))modal.value=''})
+watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'].includes(modal.value))modal.value=''})
 </script>
 <template>
   <form v-if="!me&&!administrator" class="panel join-panel" @submit.prevent="send('join',{name:name.trim(),code,avatar})">
@@ -57,7 +56,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <template v-if="me.host">
         <UiButton icon="star" @click="open('games')">Выбрать игру · {{selectedGame.title}}</UiButton>
         <div class="admin-tools">
-          <UiButton v-if="['QUIZ','WORD_DUEL','BATTLESHIP'].includes(selectedGame.id)" icon="settings" @click="open(selectedGame.id==='BATTLESHIP'?'fleetSettings':selectedGame.id==='WORD_DUEL'?'wordSettings':'settings')">Настройки</UiButton>
+          <UiButton v-if="selectedSettings" icon="settings" @click="open('settings')">Настройки</UiButton>
           <UiButton :icon="state.locked?'lock':'unlock'" :disabled="!ready" @click="send('lock',{locked:!state.locked})">{{state.locked?'Закрыто':'Открыто'}}</UiButton>
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
@@ -97,19 +96,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
   <Modal v-if="modal==='games'" title="Выберите игру" @close="modal=''">
     <div class="game-catalog"><button v-for="game in games" :key="game.id" type="button" class="game-catalog-item" :class="{selected:selectedGame.id===game.id}" :disabled="!ready" @click="confirm('selectGame',{mode:game.id})"><span class="game-catalog-icon"><Icon :name="game.icon" size="26"/></span><span><strong>{{game.title}}</strong><small>{{game.maximum===game.minimum?game.minimum:game.minimum+'–'+(game.maximum||8)}} игроков · {{game.description}}</small></span><Icon v-if="selectedGame.id===game.id" name="check"/></button></div>
   </Modal>
-  <Modal v-if="modal==='fleetSettings'" title="Морской бой" @close="modal=''">
-    <form class="settings-form" @submit.prevent="confirm('configureFleet',{seconds:fleetSeconds})">
-      <label class="field">Время хода<select v-model.number="fleetSeconds"><option v-for="seconds in [15,20,30,45,60]" :key="seconds" :value="seconds">{{seconds}} с</option></select></label>
-      <UiButton variant="primary" icon="check" type="submit" :disabled="!ready">Сохранить</UiButton>
-    </form>
-  </Modal>
-  <Modal v-if="modal==='wordSettings'" title="Словесная дуэль" @close="modal=''">
-    <form class="settings-form" @submit.prevent="confirm('configureWordDuel',{seconds:wordSeconds})">
-      <label class="field">Время раунда<select v-model.number="wordSeconds"><option v-for="seconds in [30,45,60,90,120,180]" :key="seconds" :value="seconds">{{seconds}} с</option></select></label>
-      <UiButton variant="primary" icon="check" type="submit" :disabled="!ready">Сохранить</UiButton>
-    </form>
-  </Modal>
-  <Modal v-if="modal==='settings'" title="Настройки игры" @close="modal=''"><GameSettings :state="state" :disabled="!ready" @save="confirm('configure',$event)"/></Modal>
+  <Modal v-if="modal==='settings' && selectedSettings" :title="selectedSettings.title" @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="confirm(selectedSettings.action,$event)"/></Modal>
   <Modal v-if="modal==='music'" title="Музыка телевизора" @close="modal=''">
     <label class="switch-row"><span>Музыка</span><input type="checkbox" class="switch" :checked="state.musicEnabled" :disabled="!ready" @change="send('music',{enabled:$event.target.checked,volume:state.musicVolume})"></label>
     <label class="field mt-4">Громкость · {{volume}}%<input v-model.number="volume" type="range" min="0" max="100" step="5" :disabled="!ready" @change="send('music',{enabled:state.musicEnabled,volume})"></label>

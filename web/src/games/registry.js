@@ -13,3 +13,17 @@ const boards = Object.freeze({
 export function gameBoard(mode) {
   return boards[mode] || boards.QUIZ
 }
+
+import QuizSettings from './quiz/Settings.vue'
+import WordDuelSettings from './word-duel/Settings.vue'
+import BattleshipSettings from './battleship/Settings.vue'
+
+const settings = Object.freeze({
+  QUIZ: { component: QuizSettings, action: 'configure', title: 'Настройки игры' },
+  WORD_DUEL: { component: WordDuelSettings, action: 'configureWordDuel', title: 'Словесная дуэль' },
+  BATTLESHIP: { component: BattleshipSettings, action: 'configureFleet', title: 'Морской бой' }
+})
+
+export function gameSettings(mode) {
+  return settings[mode] || null
+}
