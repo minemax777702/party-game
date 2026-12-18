@@ -24,3 +24,6 @@ include(":battleship")
 project(":battleship").projectDir = file("android/games/battleship")
 include(":reaction")
 project(":reaction").projectDir = file("android/games/reaction")
+
+include(":game-runtime")
+project(":game-runtime").projectDir = file("android/game-runtime")

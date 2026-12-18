@@ -58,10 +58,10 @@ jobs:
             umask 077
             export PARTY_SIGNING_FILE="$RUNNER_TEMP/party-game.jks"
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PARTY_SIGNING_FILE"
-            gradle :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :lobby:test :quiz:test :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test --stacktrace
+            gradle :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :quiz:test :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test --stacktrace
             cp android/host/build/outputs/apk/release/*.apk party-game.apk
           else
-            gradle :app:assembleDebug :app:testDebugUnitTest :server:testDebugUnitTest :lobby:test :quiz:test :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test --stacktrace
+            gradle :app:assembleDebug :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :quiz:test :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test --stacktrace
             cp android/host/build/outputs/apk/debug/*.apk party-game.apk
             echo "::warning::No persistent signing key configured. APK may require a clean install."
           fi

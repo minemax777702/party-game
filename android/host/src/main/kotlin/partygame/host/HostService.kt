@@ -11,6 +11,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.PowerManager
 import partygame.server.GameServer
+import partygame.server.PartyGameHostFactory
 
 class HostService : Service() {
     inner class LocalBinder : Binder() { val service get() = this@HostService }
@@ -44,7 +45,7 @@ class HostService : Service() {
             if (address == null) { stopSelf(); return START_NOT_STICKY }
             failure = null
             try {
-                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history.json"), java.io.File(filesDir, "active-room.bin"), intent.getBooleanExtra("restore", false)).also { it.launch() }
+                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history.json"), java.io.File(filesDir, "active-room.bin"), intent.getBooleanExtra("restore", false), PartyGameHostFactory).also { it.launch() }
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
                 failure = null
             } catch (error: Exception) {

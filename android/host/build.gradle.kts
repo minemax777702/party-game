@@ -37,6 +37,7 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     testImplementation("junit:junit:4.13.2")
     implementation(project(":server"))
+    implementation(project(":game-runtime"))
     testImplementation(project(":lobby"))
     testImplementation(project(":quiz"))
     testImplementation(project(":game-engine"))
