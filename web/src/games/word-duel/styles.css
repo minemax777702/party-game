@@ -1,0 +1,31 @@
+.duel-letters{display:flex;justify-content:center;gap:5px;flex-wrap:wrap}
+.duel-letters span{display:grid;place-items:center;width:34px;height:42px;border-radius:9px;background:var(--surface);font-size:23px;font-weight:800}
+.word-list{display:flex;gap:6px;flex-wrap:wrap}
+.word-list span{padding:5px 8px;border-radius:8px;background:#243a58;color:var(--pending);font-size:13px}
+.television .duel-letters{flex:1;align-items:center}
+.television .duel-letters span{width:66px;height:80px;font-size:40px}
+.my-words{display:flex;flex-direction:column;gap:12px;padding:13px;border:1px solid var(--stroke);border-radius:14px;background:#151923}
+.my-words .panel-heading h2{display:flex;align-items:center;gap:6px;font-size:16px}
+.my-words .panel-heading>strong{font-size:13px;white-space:nowrap}
+.my-words .tag{padding:3px 7px;font-size:11px}
+.my-words .word-list span{display:inline-flex;align-items:center;gap:5px}
+.my-words .word-list small{font-size:10px;color:#b8d7ff}
+.long-letters{display:grid;grid-template-columns:repeat(var(--letter-count),minmax(0,1fr));gap:3px;width:100%;align-items:center;flex:none}
+.long-letters span{width:auto;height:auto;min-width:0;aspect-ratio:3/4;font-size:clamp(11px,3.8vw,22px);border-radius:5px}
+.television .long-letters{gap:4px;flex:1}
+.television .long-letters span{width:auto;height:auto;font-size:26px;border-radius:8px;aspect-ratio:3/4}
+body:not(.tv-mode) .long-letters{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
+body:not(.tv-mode) .long-letters span{width:26px;height:34px;font-size:18px}
+.word-list .word-pending{background:#473b27;color:#fcd58a}
+.word-list .word-rejected,.word-list .word-expired{background:#382c33;color:var(--danger)}
+.word-review{display:grid;gap:8px;min-width:0}
+.word-review-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--stroke);border-radius:12px;background:var(--surface)}
+.word-review-row strong{min-width:0;overflow-wrap:anywhere}
+.word-review-actions{display:flex;gap:6px;flex:none}
+.word-review-actions .ui-button:first-child{color:var(--danger)}
+.word-review-actions .ui-button:last-child{color:var(--accent)}
+.word-review-row.excluded{background:#382c33;border-color:#805157;color:var(--danger)}
+.word-review-row.excluded strong{text-decoration:line-through}
+.word-review-row.excluded .ui-button{color:var(--accent)}
+.word-review-label{display:flex;flex-direction:column;gap:3px;min-width:0}
+.word-review-row:not(.excluded) .ui-button{color:var(--danger)}

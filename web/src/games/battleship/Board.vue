@@ -135,3 +135,5 @@ const descriptions={unknown:'Неизвестно',ship:'Корабль',hit:'П
     <p v-if="!setup&&state.party.summary" class="fleet-message" aria-live="polite">{{state.party.summary}}</p>
   </section>
 </template>
+
+<style src="./styles.css"></style>

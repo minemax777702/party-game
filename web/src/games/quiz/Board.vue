@@ -38,3 +38,5 @@ function choose(index) {
     </div>
   </section>
 </template>
+
+<style src="./styles.css"></style>

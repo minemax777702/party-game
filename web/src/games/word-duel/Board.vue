@@ -92,3 +92,5 @@ function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,
       <p v-if="stage==='REVEAL'&&participating&&me.partyResult" class="question-feedback">{{me.partyResult.message}} · {{me.partyResult.points>0?'+':''}}{{me.partyResult.points}} очков</p>
   </section>
 </template>
+
+<style src="./styles.css"></style>
