@@ -1,6 +1,9 @@
 package partygame.game
 
 object BattleshipLifecycle : PartyLifecycle {
+    override fun canPause(context: PartyMatchContext): Boolean =
+        context.stage in listOf(PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE)
+
     override fun execute(context: PartyMatchContext, request: PartyCommandRequest) {
         with(context) {
             when (val command = request.command) {

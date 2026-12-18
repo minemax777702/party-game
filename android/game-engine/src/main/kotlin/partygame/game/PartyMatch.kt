@@ -162,23 +162,22 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     fun pause() {
         tick()
-        // Reaction timing must not be manipulated once a round starts.
-        check(mode != PartyMode.REACTION && stage in listOf(PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE) && pausedAt == null)
+        check(active && pausedAt == null && rules().canPause(context))
         pausedAt = clock()
     }
+
     fun resume() {
         val at = pausedAt ?: error("Игра не на паузе")
         deadline += (clock() - at).coerceAtLeast(0)
         pausedAt = null
     }
+
     fun skip() {
         tick()
-        check(pausedAt == null)
-        when (stage) {
-            PartyStage.WORDS -> context.beginWordReview()
-            else -> error("Пропуск недоступен")
-        }
+        check(active && pausedAt == null)
+        rules().skip(context)
     }
+
     fun next() {
         check(stage == PartyStage.REVEAL)
         if (round == requireNotNull(mode).rounds) transition(PartyStage.RESULTS)

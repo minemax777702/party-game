@@ -1,6 +1,14 @@
 package partygame.game
 
 object WordDuelLifecycle : PartyLifecycle {
+    override fun canPause(context: PartyMatchContext): Boolean =
+        context.stage in listOf(PartyStage.WORDS, PartyStage.WORD_REVIEW)
+
+    override fun skip(context: PartyMatchContext) {
+        check(context.stage == PartyStage.WORDS) { "Пропуск недоступен" }
+        context.beginWordReview()
+    }
+
     override fun execute(context: PartyMatchContext, request: PartyCommandRequest) {
         with(context) {
             when (val command = request.command) {

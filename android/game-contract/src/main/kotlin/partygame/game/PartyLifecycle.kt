@@ -1,6 +1,12 @@
 package partygame.game
 
 interface PartyLifecycle : PartyViewProvider {
+    fun canPause(context: PartyMatchContext): Boolean = false
+
+    fun skip(context: PartyMatchContext) {
+        error("Пропуск недоступен")
+    }
+
     fun execute(context: PartyMatchContext, request: PartyCommandRequest)
 
     fun defaultSettings(): PartyGameSettings = EmptyPartyGameSettings
