@@ -56,8 +56,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
         }
     ).apply {
-        configureWordSeconds(savedRoom?.wordSeconds ?: 45)
-        configureFleet(savedRoom?.fleetSeconds ?: 30)
+        configure(PartyMode.WORD_DUEL, WordDuelSettings(savedRoom?.wordSeconds ?: 45))
+        configure(PartyMode.BATTLESHIP, BattleshipSettings(savedRoom?.fleetSeconds ?: 30))
         savedRoom?.party?.let(::restore)
     }
     private val gameCommands = GameCommandRouter(party, quiz)
@@ -113,7 +113,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun saveRoom(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (!persistenceEnabled || !force && now - lastSave < 3000) return
-        RoomStorage.write(checkpointFile, StoredRoom(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), party.wordSeconds, party.fleetSeconds))
+        RoomStorage.write(checkpointFile, StoredRoom(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), (party.settings(PartyMode.WORD_DUEL) as WordDuelSettings).seconds, (party.settings(PartyMode.BATTLESHIP) as BattleshipSettings).seconds))
         lastSave = now
     }
 
@@ -210,11 +210,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
             "configureFleet" -> {
                 check(selectedMode == "BATTLESHIP" && lobby.snapshot().phase == LobbyPhase.WAITING)
-                party.configureFleet(request.getInt("seconds"))
+                party.configure(PartyMode.BATTLESHIP, BattleshipSettings(request.getInt("seconds")))
             }
             "configureWordDuel" -> {
                 check(selectedMode == "WORD_DUEL" && lobby.snapshot().phase == LobbyPhase.WAITING)
-                party.configureWordSeconds(request.getInt("seconds"))
+                party.configure(PartyMode.WORD_DUEL, WordDuelSettings(request.getInt("seconds")))
             }
             "configure" -> {
                 check(selectedMode == "QUIZ")
@@ -346,7 +346,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 .put("fleets", JSONObject(it.fleets.mapValues { entry -> JSONArray(entry.value) }))
                 .put("shipsLeft",JSONObject(it.shipsLeft)).put("lastShot",it.lastShot ?: JSONObject.NULL).put("lastTarget",it.lastTarget ?: JSONObject.NULL)
         }
-        return JSONObject().put("mode", selectedMode).put("wordSeconds", party.wordSeconds).put("fleetSeconds",party.fleetSeconds).put("games", games).put("party", partyData ?: JSONObject.NULL)
+        return JSONObject().put("mode", selectedMode).put("wordSeconds", (party.settings(PartyMode.WORD_DUEL) as WordDuelSettings).seconds).put("fleetSeconds",(party.settings(PartyMode.BATTLESHIP) as BattleshipSettings).seconds).put("games", games).put("party", partyData ?: JSONObject.NULL)
             .put("gameId", activeGameId).put("paused", extra?.paused ?: game.paused)
             .put("category", game.category ?: JSONObject.NULL).put("explanation", game.explanation ?: JSONObject.NULL)
             .put("locked", lobby.locked).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)

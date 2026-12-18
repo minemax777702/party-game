@@ -19,12 +19,12 @@ class FleetMatchTest {
     @Test fun timedOutTurnPassesWithoutFiring() {
         var now = 0L
         val party = PartyMatch({ now }, Random(3))
-        party.configureFleet(15)
+        party.configure(PartyMode.BATTLESHIP, BattleshipSettings(15))
         party.start(PartyMode.BATTLESHIP, linkedMapOf("a" to "Анна", "b" to "Борис"))
         val id = party.view()!!.gameId
         for (player in listOf("a", "b")) {
-            party.randomizeFleet(player, id, 1)
-            party.readyFleet(player, id, 1)
+            party.execute(player, id, 1, RandomizeFleet)
+            party.execute(player, id, 1, ReadyFleet)
         }
         val before = party.view()!!
         now += 15001
@@ -39,35 +39,35 @@ class FleetMatchTest {
     @Test fun serverEnforcesTurnAndExtraShotAndRestores() {
         var now=0L
         val party=PartyMatch({ now },Random(3))
-        party.configureFleet(20)
+        party.configure(PartyMode.BATTLESHIP, BattleshipSettings(20))
         party.start(PartyMode.BATTLESHIP,linkedMapOf("a" to "Анна","b" to "Борис"))
         val id=party.view()!!.gameId
         val a=FleetRules.randomFleet(Random(11))
         val b=FleetRules.randomFleet(Random(12))
-        party.arrangeFleet("a",id,1,a)
-        party.arrangeFleet("b",id,1,b)
+        party.execute("a",id,1, ArrangeFleet(a))
+        party.execute("b",id,1, ArrangeFleet(b))
         assertEquals(a,party.privateView("a")!!.fleet)
         assertTrue(party.view()!!.fleets.values.flatten().all { it=="unknown" })
-        party.readyFleet("a",id,1)
-        party.readyFleet("b",id,1)
+        party.execute("a",id,1, ReadyFleet)
+        party.execute("b",id,1, ReadyFleet)
         val current=party.view()!!
         val shooter=current.turn!!
         val target=if(shooter=="a")"b" else "a"
         val fleet=if(target=="a")a else b
         val hit=fleet.first().first()
-        assertTrue(runCatching { party.shootFleet(target,id,1,hit) }.isFailure)
-        party.shootFleet(shooter,id,1,hit)
+        assertTrue(runCatching { party.execute(target,id,1, ShootFleet(hit)) }.isFailure)
+        party.execute(shooter,id,1, ShootFleet(hit))
         assertEquals(shooter,party.view()!!.turn)
         assertEquals("hit",party.view()!!.fleets.getValue(target)[hit])
-        assertTrue(runCatching { party.shootFleet(shooter,id,2,hit) }.isFailure)
+        assertTrue(runCatching { party.execute(shooter,id,2, ShootFleet(hit)) }.isFailure)
         val restored=PartyMatch({ now })
-        restored.configureFleet(20)
+        restored.configure(PartyMode.BATTLESHIP, BattleshipSettings(20))
         restored.restore(party.checkpoint()!!)
         assertTrue(restored.view()!!.paused)
         assertEquals(fleet,restored.privateView(target)!!.fleet)
         restored.resume()
         val miss=restored.view()!!.fleets.getValue(target).indices.first { it !in fleet.flatten() }
-        restored.shootFleet(shooter,id,2,miss)
+        restored.execute(shooter,id,2, ShootFleet(miss))
         assertEquals(target,restored.view()!!.turn)
         assertEquals(20000L,restored.view()!!.remaining)
     }

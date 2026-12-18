@@ -10,23 +10,23 @@ class DuelMatchTest {
 
     @Test fun wordsRejectUnknownAndDuplicate() {
         val game = PartyMatch({ 0L }, Random(4))
-        game.configureWordSeconds(120)
+        game.configure(PartyMode.WORD_DUEL, WordDuelSettings(120))
         game.start(PartyMode.WORD_DUEL, players)
         assertEquals(120000L, game.view()!!.remaining)
         assertTrue(game.view()!!.letters!!.length >= 10)
         val id = game.view()!!.gameId
         val puzzle = DuelContent.words.single { it.first == game.view()!!.letters }
         val word = puzzle.second.first()
-        game.word("a", id, 1, word)
-        assertTrue(runCatching { game.word("a", id, 1, word) }.isFailure)
-        assertTrue(runCatching { game.word("b", id, 1, "абракадабра") }.isFailure)
+        game.execute("a", id, 1, SubmitWord(word))
+        assertTrue(runCatching { game.execute("a", id, 1, SubmitWord(word)) }.isFailure)
+        assertTrue(runCatching { game.execute("b", id, 1, SubmitWord("абракадабра")) }.isFailure)
         assertTrue(game.view()!!.choices.isEmpty())
         assertEquals(listOf(word), game.privateView("a")!!.words)
         assertTrue(game.privateView("b")!!.words.isEmpty())
-        game.doneWords("a", id, 1)
-        game.doneWords("b", id, 1)
-        game.confirmWords("a", id, 1, emptyList())
-        game.confirmWords("b", id, 1, emptyList())
+        game.execute("a", id, 1, FinishWords)
+        game.execute("b", id, 1, FinishWords)
+        game.execute("a", id, 1, ConfirmWords(emptyList()))
+        game.execute("b", id, 1, ConfirmWords(emptyList()))
         assertEquals(word.length * 10, game.view()!!.scores["a"])
     }
 
@@ -43,18 +43,18 @@ class DuelMatchTest {
         }.distinct().filter { it !in puzzle.second }
         val first = candidates[0]
         val second = candidates[1]
-        game.word("a", view.gameId, 1, first)
-        game.word("a", view.gameId, 1, second)
+        game.execute("a", view.gameId, 1, SubmitWord(first))
+        game.execute("a", view.gameId, 1, SubmitWord(second))
         assertEquals(listOf(first, second), game.privateView("a")!!.words)
         assertTrue(game.privateView("b")!!.reviewWords.isEmpty())
-        game.doneWords("a", view.gameId, 1)
-        game.doneWords("b", view.gameId, 1)
+        game.execute("a", view.gameId, 1, FinishWords)
+        game.execute("b", view.gameId, 1, FinishWords)
         assertEquals(PartyStage.WORD_REVIEW, game.view()!!.stage)
-        assertTrue(runCatching { game.confirmWords("a", view.gameId, 1, listOf(first)) }.isFailure)
-        game.confirmWords("a", view.gameId, 1, emptyList())
+        assertTrue(runCatching { game.execute("a", view.gameId, 1, ConfirmWords(listOf(first))) }.isFailure)
+        game.execute("a", view.gameId, 1, ConfirmWords(emptyList()))
         assertTrue(learned.isEmpty())
-        assertTrue(runCatching { game.confirmWords("a", view.gameId, 1, emptyList()) }.isFailure)
-        game.confirmWords("b", view.gameId, 1, listOf(second))
+        assertTrue(runCatching { game.execute("a", view.gameId, 1, ConfirmWords(emptyList())) }.isFailure)
+        game.execute("b", view.gameId, 1, ConfirmWords(listOf(second)))
         assertEquals(PartyStage.REVEAL, game.view()!!.stage)
         assertEquals(30, game.view()!!.scores["a"])
         assertEquals(listOf(first), game.privateView("a")!!.words)
@@ -68,9 +68,9 @@ class DuelMatchTest {
         game.start(PartyMode.WORD_DUEL, players)
         val view = game.view()!!
         val word = DuelContent.words.single { it.first == view.letters }.second.first()
-        game.word("a", view.gameId, 1, word)
-        game.doneWords("a", view.gameId, 1)
-        game.doneWords("b", view.gameId, 1)
+        game.execute("a", view.gameId, 1, SubmitWord(word))
+        game.execute("a", view.gameId, 1, FinishWords)
+        game.execute("b", view.gameId, 1, FinishWords)
         now += 60_001
         game.tick()
         assertEquals(PartyStage.REVEAL, game.view()!!.stage)

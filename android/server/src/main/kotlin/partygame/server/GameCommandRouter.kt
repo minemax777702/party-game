@@ -9,23 +9,22 @@ internal class GameCommandRouter(private val party: PartyMatch, private val quiz
             "arrangeFleet" -> {
                 val ships = request.getJSONArray("ships")
                 require(ships.length() <= 10)
-                party.arrangeFleet(id,request.getString("gameId"),request.getInt("round"),(0 until ships.length()).map { index ->
+                party.execute(id,request.getString("gameId"),request.getInt("round"), ArrangeFleet((0 until ships.length()).map { index ->
                     val ship = ships.getJSONArray(index)
                     require(ship.length() in 1..4)
                     (0 until ship.length()).map { ship.getInt(it) }
-                })
+                }))
             }
-            "randomizeFleet" -> party.randomizeFleet(id,request.getString("gameId"),request.getInt("round"))
-            "readyFleet" -> party.readyFleet(id,request.getString("gameId"),request.getInt("round"))
-            "shootFleet" -> party.shootFleet(id,request.getString("gameId"),request.getInt("round"),request.getInt("cell"))
-            "word" -> party.word(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
+            "randomizeFleet" -> party.execute(id,request.getString("gameId"),request.getInt("round"), RandomizeFleet)
+            "readyFleet" -> party.execute(id,request.getString("gameId"),request.getInt("round"), ReadyFleet)
+            "shootFleet" -> party.execute(id,request.getString("gameId"),request.getInt("round"), ShootFleet(request.getInt("cell")))
+            "word" -> party.execute(id, request.getString("gameId"), request.getInt("round"), SubmitWord(request.getString("text")))
             "confirmWords" -> {
                 val excluded = request.getJSONArray("excluded")
-                party.confirmWords(id, request.getString("gameId"), request.getInt("round"),
-                    (0 until excluded.length()).map { excluded.getString(it) })
+                party.execute(id, request.getString("gameId"), request.getInt("round"), ConfirmWords((0 until excluded.length()).map { excluded.getString(it) }))
             }
-            "doneWords" -> party.doneWords(id, request.getString("gameId"), request.getInt("round"))
-            "tap" -> party.tap(id, request.getString("gameId"), request.getInt("round"))
+            "doneWords" -> party.execute(id, request.getString("gameId"), request.getInt("round"), FinishWords)
+            "tap" -> party.execute(id, request.getString("gameId"), request.getInt("round"), ReactionTap)
             "answer" -> quiz.answer(id, request.getInt("round"), request.getInt("option"), request.getString("gameId"))
             else -> return false
         }
