@@ -1,6 +1,7 @@
 package partygame.game
 
 interface PartyLifecycle : PartyViewProvider {
+    val privateUpdateActions: Set<String> get() = emptySet()
     val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> get() = emptyMap()
     val commands: Map<String, CommandDecoder> get() = emptyMap()
 

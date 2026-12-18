@@ -73,7 +73,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             for (index in 0 until stored.length()) {
                 val entry = stored.optJSONObject(index) ?: continue
                 val mode = entry.optString("mode")
-                if (mode == "QUIZ" || PartyMode.supported.any { it.name == mode }) put(entry)
+                if (mode in registeredGames) put(entry)
             }
         }
     }.getOrElse { JSONArray() }
@@ -151,7 +151,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         val snapshot = state()
                         if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
                         response.put("state", snapshot)
-                        if ((selectedMode == "WORD_DUEL" && request.optString("action") in setOf("word", "doneWords", "confirmWords", "reconnect")) || (selectedMode == "BATTLESHIP" && request.optString("action") in setOf("arrangeFleet","randomizeFleet","readyFleet","shootFleet","reconnect"))) {
+                        val privateActions = registeredGames.getValue(selectedMode).privateUpdateActions
+                        if (request.optString("action") in privateActions || request.optString("action") == "reconnect" && privateActions.isNotEmpty()) {
                             response.put("personal", privateState(request))
                         }
                         runCatching { push.broadcast(snapshot.toString()) }

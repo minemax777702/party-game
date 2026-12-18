@@ -6,6 +6,7 @@ interface RegisteredGame {
     val active: Boolean
     fun tick(): Boolean = false
     val descriptor: GameDescriptor
+    val privateUpdateActions: Set<String> get() = emptySet()
     val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings>
     val commands: Map<String, CommandDecoder>
     val session: GameSession<*, *>

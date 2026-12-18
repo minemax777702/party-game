@@ -1,6 +1,7 @@
 package partygame.game
 
 object WordDuelLifecycle : PartyLifecycle {
+    override val privateUpdateActions: Set<String> = setOf("word", "doneWords", "confirmWords")
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
         "configureWordDuel" to { WordDuelSettings(it.requiredInt("seconds")) }
     )

@@ -1,6 +1,7 @@
 package partygame.game
 
 object BattleshipLifecycle : PartyLifecycle {
+    override val privateUpdateActions: Set<String> = setOf("arrangeFleet", "randomizeFleet", "readyFleet", "shootFleet")
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
         "configureFleet" to { BattleshipSettings(it.requiredInt("seconds")) }
     )
