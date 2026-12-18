@@ -8,11 +8,6 @@ import kotlin.random.Random
 class DuelMatchTest {
     private val players = linkedMapOf("a" to "Анна", "b" to "Борис")
 
-    @Test fun retiredAuctionCannotStart() {
-        assertFalse(PartyMode.AUCTION in PartyMode.supported)
-        assertTrue(runCatching { PartyMatch({ 0L }).start(PartyMode.AUCTION, players) }.isFailure)
-    }
-
     @Test fun wordsRejectUnknownAndDuplicate() {
         val game = PartyMatch({ 0L }, Random(4))
         game.configureWordSeconds(120)

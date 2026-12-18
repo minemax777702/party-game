@@ -6,42 +6,35 @@ import kotlin.random.Random
 
 enum class PartyMode(val title: String, val minimum: Int, val rounds: Int, val maximum: Int = 8) {
     REACTION("Битва на реакцию", 2, 5),
-    BLUFF("Правда или ложь", 3, 5),
-    FUNNY("Самый смешной ответ", 3, 5),
-    SPY("Шпион", 4, 3),
-    AUCTION("Аукцион", 2, 8, 2),
-    TERRITORY("Битва территорий", 2, 34, 2),
     WORD_DUEL("Словесная дуэль", 2, 5, 2),
-    COLOR_TRAP("Цветовая ловушка", 2, 10, 2),
     BATTLESHIP("Морской бой", 2, 200, 2);
-    // Retired identifiers remain only to deserialize pre-0.7 checkpoints.
     companion object {
         val supported = listOf(REACTION, WORD_DUEL, BATTLESHIP)
     }
 }
 
-enum class PartyStage { WAIT, SIGNAL, WRITE, DISCUSS, VOTE, BID, CLAIM, WORDS, WORD_REVIEW, COLOR, FLEET_SETUP, FLEET_FIRE, REVEAL, RESULTS }
+enum class PartyStage { WAIT, SIGNAL, WORDS, WORD_REVIEW, FLEET_SETUP, FLEET_FIRE, REVEAL, RESULTS }
 data class PartyChoice(val id: String, val text: String, val owner: String? = null, val truth: Boolean = false) : Serializable
 data class PartyRoundResult(val points: Int, val message: String) : Serializable
 data class PartyCheckpoint(
     val mode: PartyMode, val gameId: String, val round: Int, val stage: PartyStage,
     val remaining: Long, val players: Map<String, String>, val scores: Map<String, Int>,
     val deck: List<Int>, val entries: Map<String, String>, val votes: Map<String, String>,
-    val taps: Map<String, Long>, val choices: List<PartyChoice>, val spy: String?,
+    val taps: Map<String, Long>, val choices: List<PartyChoice>,
     val results: Map<String, PartyRoundResult>, val summary: String
 ) : Serializable
 data class PartyView(
     val mode: PartyMode, val gameId: String, val round: Int, val stage: PartyStage,
     val remaining: Long, val paused: Boolean, val prompt: String, val choices: List<PartyChoice>,
     val scores: Map<String, Int>, val submitted: Set<String>, val results: Map<String, PartyRoundResult>,
-    val summary: String, val voteCounts: Map<String, Int>, val board: List<String?> = emptyList(),
-    val turn: String? = null, val legalCells: List<Int> = emptyList(),
-    val colorWord: String? = null, val ink: String? = null, val letters: String? = null,
+    val summary: String,
+    val turn: String? = null,
+    val letters: String? = null,
     val signalAt: Long? = null,
     val fleets: Map<String, List<String>> = emptyMap(), val shipsLeft: Map<String, Int> = emptyMap(), val lastShot: Int? = null, val lastTarget: String? = null
 )
 data class WordReview(val word: String, val status: String, val known: Boolean = false)
-data class PartyPrivate(val role: String?, val location: String?, val ownChoice: String?, val selected: String?, val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList(), val fleet: List<List<Int>> = emptyList())
+data class PartyPrivate(val words: List<String> = emptyList(), val pendingWords: List<WordReview> = emptyList(), val reviewWords: List<WordReview> = emptyList(), val fleet: List<List<Int>> = emptyList())
 
 class PartyMatch(private val clock: () -> Long, private val random: Random = Random.Default,
     private val isLearnedWord: (String) -> Boolean = { false },
@@ -60,7 +53,6 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     private var votes = linkedMapOf<String, String>()
     private var taps = linkedMapOf<String, Long>()
     private var choices = emptyList<PartyChoice>()
-    private var spy: String? = null
     private var results = linkedMapOf<String, PartyRoundResult>()
     private var summary = ""
     val active: Boolean get() = mode != null
@@ -102,7 +94,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     private fun open() {
         entries.clear(); votes.clear(); taps.clear(); results.clear()
-        choices = emptyList(); spy = null; summary = ""; pausedAt = null
+        choices = emptyList(); summary = ""; pausedAt = null
         when (mode) {
             PartyMode.REACTION -> transition(PartyStage.WAIT, random.nextLong(2500, 6501))
             PartyMode.WORD_DUEL -> transition(PartyStage.WORDS, wordSeconds * 1000L)
@@ -367,12 +359,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
                 PartyStage.REVEAL -> choices
                 else -> emptyList()
             }, scores.toMap(), submitted.toSet(), if (stage == PartyStage.REVEAL) results.toMap() else emptyMap(), summary,
-            emptyMap(),
-            emptyList(),
             if (stage == PartyStage.FLEET_FIRE) entries["turn"] else null,
-            emptyList(),
-            null,
-            null,
             if (current == PartyMode.WORD_DUEL) DuelContent.words[deck[round - 1]].first else null,
             if (current == PartyMode.REACTION) when (stage) {
                 PartyStage.WAIT -> deadline
@@ -388,8 +375,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     fun privateView(player: String): PartyPrivate? {
         if (!active || player !in players) return null
         tick()
-        return PartyPrivate(null, null,
-            choices.firstOrNull { it.owner == player }?.id, votes[player], if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) != "rejected" } else emptyList(),
+        return PartyPrivate(if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) != "rejected" } else emptyList(),
             if (mode == PartyMode.WORD_DUEL) submittedWords(player).filter { reviewStatus(player, it) == "rejected" }.map { WordReview(it, "rejected") } else emptyList(),
             if (mode == PartyMode.WORD_DUEL && stage == PartyStage.WORD_REVIEW) players.keys.filter { it != player }
                 .flatMap { owner -> submittedWords(owner).map { WordReview(it, reviewStatus(owner, it), knownWord(it)) } } else emptyList(),
@@ -399,7 +385,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     fun checkpoint(): PartyCheckpoint? {
         val selected = mode ?: return null
         return PartyCheckpoint(selected, gameId, round, stage, (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
-            players.toMap(), scores.toMap(), deck, entries.toMap(), votes.toMap(), taps.toMap(), choices, spy, results.toMap(), summary)
+            players.toMap(), scores.toMap(), deck, entries.toMap(), votes.toMap(), taps.toMap(), choices, results.toMap(), summary)
     }
 
     fun restore(saved: PartyCheckpoint) {
@@ -408,7 +394,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         mode = saved.mode; gameId = saved.gameId; round = saved.round; stage = saved.stage
         players = LinkedHashMap(saved.players); scores = LinkedHashMap(saved.scores); deck = saved.deck
         entries = LinkedHashMap(saved.entries); votes = LinkedHashMap(saved.votes); taps = LinkedHashMap(saved.taps)
-        choices = saved.choices; spy = saved.spy; results = LinkedHashMap(saved.results); summary = saved.summary
+        choices = saved.choices; results = LinkedHashMap(saved.results); summary = saved.summary
         deadline = clock() + saved.remaining
         pausedAt = if (stage in listOf(PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE)) clock() else null
         // A restored reaction round restarts to avoid measuring downtime.

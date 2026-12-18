@@ -50,10 +50,8 @@ class PartyMatchTest {
         assertTrue(runCatching { match.tap("a", id, 1) }.isFailure)
     }
 
-    @Test fun retiredModesCannotStart() {
-        for (mode in PartyMode.entries.filterNot { it in PartyMode.supported }) {
-            assertTrue(runCatching { PartyMatch({ 0L }).start(mode, players) }.isFailure)
-        }
+    @Test fun supportedModesMatchCatalog() {
+        assertEquals(listOf(PartyMode.REACTION, PartyMode.WORD_DUEL, PartyMode.BATTLESHIP), PartyMode.entries.toList())
     }
 
     @Test fun allModesCompleteAndReset() {

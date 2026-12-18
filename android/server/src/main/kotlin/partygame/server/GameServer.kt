@@ -63,7 +63,16 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private var musicEnabled = saved?.musicEnabled ?: true
     private var musicVolume = saved?.musicVolume ?: 35
     private var recordedGame = saved?.recordedGame.orEmpty()
-    private val history = runCatching { JSONArray(historyFile.readText()) }.getOrElse { JSONArray() }
+    private val history = runCatching {
+        val stored = JSONArray(historyFile.readText())
+        JSONArray().apply {
+            for (index in 0 until stored.length()) {
+                val entry = stored.optJSONObject(index) ?: continue
+                val mode = entry.optString("mode")
+                if (mode == "QUIZ" || PartyMode.supported.any { it.name == mode }) put(entry)
+            }
+        }
+    }.getOrElse { JSONArray() }
     private val sessions = lobby.checkpoint().members.associate { it.player.id to it.session }.toMutableMap()
     private val lastSeen = mutableMapOf<String, Long>()
     val roomCode = saved?.roomCode ?: (1000 + SecureRandom().nextInt(9000)).toString()
@@ -101,7 +110,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun saveRoom(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (!persistenceEnabled || !force && now - lastSave < 3000) return
-        RoomStorage.write(checkpointFile, StoredRoomV5(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), party.wordSeconds, party.fleetSeconds))
+        RoomStorage.write(checkpointFile, StoredRoom(RoomCheckpoint(roomCode, lobby.checkpoint(), quiz.checkpoint(), musicEnabled, musicVolume, recordedGame), selectedMode, party.checkpoint(), party.wordSeconds, party.fleetSeconds))
         lastSave = now
     }
 
@@ -159,9 +168,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         val view = party.view() ?: return JSONObject()
         val personal = party.privateView(session.playerId) ?: return JSONObject()
         return JSONObject().put("privateSequence", ++privateSequence).put("roomId", roomId).put("gameId", view.gameId).put("round", view.round)
-            .put("stage", view.stage.name).put("role", personal.role ?: JSONObject.NULL)
-            .put("location", personal.location ?: JSONObject.NULL).put("ownChoice", personal.ownChoice ?: JSONObject.NULL)
-            .put("selected", personal.selected ?: JSONObject.NULL).put("words", JSONArray(personal.words))
+            .put("stage", view.stage.name)
+            .put("words", JSONArray(personal.words))
             .put("pendingWords", JSONArray(personal.pendingWords.map { JSONObject().put("word", it.word).put("status", it.status).put("known", it.known) }))
             .put("reviewWords", JSONArray(personal.reviewWords.map { JSONObject().put("word", it.word).put("status", it.status).put("known",it.known) }))
             .put("fleet", JSONArray(personal.fleet.map { JSONArray(it) }))
@@ -339,7 +347,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         extra?.choices?.forEach { choice ->
             val item = JSONObject().put("id", choice.id).put("text", choice.text)
             if (extra?.stage == PartyStage.REVEAL) {
-                item.put("truth", choice.truth).put("votes", extra.voteCounts[choice.id] ?: 0)
+                item.put("truth", choice.truth)
                 item.put("author", lobby.snapshot().players.firstOrNull { it.id == choice.owner }?.name ?: JSONObject.NULL)
             }
             choices.put(item)
@@ -349,9 +357,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         val partyData = extra?.let {
             JSONObject().put("stage", it.stage.name).put("prompt", it.prompt).put("choices", choices)
                 .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE))
-                .put("board", JSONArray(it.board)).put("turn", it.turn ?: JSONObject.NULL).put("legalCells", JSONArray(it.legalCells))
-                .put("colorWord", it.colorWord ?: JSONObject.NULL)
-                .put("ink", it.ink ?: JSONObject.NULL).put("letters", it.letters ?: JSONObject.NULL)
+                .put("turn", it.turn ?: JSONObject.NULL)
+                .put("letters", it.letters ?: JSONObject.NULL)
                 .put("signalAt", it.signalAt ?: JSONObject.NULL)
                 .put("fleets", JSONObject(it.fleets.mapValues { entry -> JSONArray(entry.value) }))
                 .put("shipsLeft",JSONObject(it.shipsLeft)).put("lastShot",it.lastShot ?: JSONObject.NULL).put("lastTarget",it.lastTarget ?: JSONObject.NULL)

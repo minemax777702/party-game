@@ -5,8 +5,7 @@ test('four games with defined participant limits',()=>{
   assert.equal(games.length,4)
   assert.deepEqual(games.map(game=>game.id),['QUIZ','REACTION','WORD_DUEL','BATTLESHIP'])
   assert.equal(gameInfo('UNKNOWN').id,'QUIZ')
-  assert.equal(gameInfo('AUCTION').id,'QUIZ')
-  assert.equal(gameTitle('AUCTION'),'Аукцион')
+  assert.equal(gameTitle('UNKNOWN'),'Неизвестная игра')
 })
 test('private data scoped to room, player, round and phase',()=>{
   const state={roomId:'room',gameId:'game',round:1,party:{stage:'WORDS'}}
