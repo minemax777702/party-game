@@ -1,6 +1,17 @@
 package partygame.game
 
 object WordDuelLifecycle : PartyLifecycle {
+    override fun execute(context: PartyMatchContext, request: PartyCommandRequest) {
+        with(context) {
+            when (val command = request.command) {
+                is SubmitWord -> gameWord(request.player, request.match, request.round, command.input)
+                is ConfirmWords -> gameConfirmWords(request.player, request.match, request.round, command.excluded)
+                FinishWords -> gameDoneWords(request.player, request.match, request.round)
+                else -> error("Команда недоступна для текущей игры")
+            }
+        }
+    }
+
     override fun defaultSettings(): PartyGameSettings = WordDuelSettings()
 
     override fun deck(context: PartyMatchContext, rounds: Int): List<Int> =

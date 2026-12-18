@@ -1,6 +1,15 @@
 package partygame.game
 
 object ReactionLifecycle : PartyLifecycle {
+    override fun execute(context: PartyMatchContext, request: PartyCommandRequest) {
+        with(context) {
+            when (val command = request.command) {
+                ReactionTap -> gameTap(request.player, request.match, request.round)
+                else -> error("Команда недоступна для текущей игры")
+            }
+        }
+    }
+
     override fun open(context: PartyMatchContext) = with(context) {
         transition(PartyStage.WAIT, random.nextLong(2500, 6501))
     }

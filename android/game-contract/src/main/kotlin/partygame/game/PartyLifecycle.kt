@@ -1,6 +1,8 @@
 package partygame.game
 
 interface PartyLifecycle : PartyViewProvider {
+    fun execute(context: PartyMatchContext, request: PartyCommandRequest)
+
     fun defaultSettings(): PartyGameSettings = EmptyPartyGameSettings
 
     fun deck(context: PartyMatchContext, rounds: Int): List<Int> =

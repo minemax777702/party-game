@@ -127,17 +127,33 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         check(pausedAt == null) { "Игра на паузе" }
     }
 
-    fun tap(player: String, match: String, currentRound: Int) = context.gameTap(player, match, currentRound)
+    fun execute(player: String, match: String, currentRound: Int, command: PartyCommand) {
+        rules().execute(context, PartyCommandRequest(player, match, currentRound, command))
+    }
 
-    fun arrangeFleet(player: String, match: String, currentRound: Int, ships: List<List<Int>>) = context.gameArrangeFleet(player, match, currentRound, ships)
-    fun randomizeFleet(player: String, match: String, currentRound: Int) = context.gameRandomizeFleet(player, match, currentRound)
-    fun readyFleet(player: String, match: String, currentRound: Int) = context.gameReadyFleet(player, match, currentRound)
-    fun shootFleet(player: String, match: String, currentRound: Int, cell: Int) = context.gameShootFleet(player, match, currentRound, cell)
+    fun tap(player: String, match: String, currentRound: Int) =
+        execute(player, match, currentRound, ReactionTap)
 
-    fun confirmWords(player: String, match: String, currentRound: Int, excluded: List<String>) = context.gameConfirmWords(player, match, currentRound, excluded)
-    fun word(player: String, match: String, currentRound: Int, input: String) = context.gameWord(player, match, currentRound, input)
-    fun doneWords(player: String, match: String, currentRound: Int) = context.gameDoneWords(player, match, currentRound)
+    fun arrangeFleet(player: String, match: String, currentRound: Int, ships: List<List<Int>>) =
+        execute(player, match, currentRound, ArrangeFleet(ships))
 
+    fun randomizeFleet(player: String, match: String, currentRound: Int) =
+        execute(player, match, currentRound, RandomizeFleet)
+
+    fun readyFleet(player: String, match: String, currentRound: Int) =
+        execute(player, match, currentRound, ReadyFleet)
+
+    fun shootFleet(player: String, match: String, currentRound: Int, cell: Int) =
+        execute(player, match, currentRound, ShootFleet(cell))
+
+    fun confirmWords(player: String, match: String, currentRound: Int, excluded: List<String>) =
+        execute(player, match, currentRound, ConfirmWords(excluded))
+
+    fun word(player: String, match: String, currentRound: Int, input: String) =
+        execute(player, match, currentRound, SubmitWord(input))
+
+    fun doneWords(player: String, match: String, currentRound: Int) =
+        execute(player, match, currentRound, FinishWords)
 
     private fun award(player: String, points: Int, message: String) {
         scores[player] = scores.getValue(player) + points

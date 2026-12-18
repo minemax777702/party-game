@@ -1,6 +1,18 @@
 package partygame.game
 
 object BattleshipLifecycle : PartyLifecycle {
+    override fun execute(context: PartyMatchContext, request: PartyCommandRequest) {
+        with(context) {
+            when (val command = request.command) {
+                is ArrangeFleet -> gameArrangeFleet(request.player, request.match, request.round, command.ships)
+                RandomizeFleet -> gameRandomizeFleet(request.player, request.match, request.round)
+                ReadyFleet -> gameReadyFleet(request.player, request.match, request.round)
+                is ShootFleet -> gameShootFleet(request.player, request.match, request.round, command.cell)
+                else -> error("Команда недоступна для текущей игры")
+            }
+        }
+    }
+
     override fun defaultSettings(): PartyGameSettings = BattleshipSettings()
 
     override fun open(context: PartyMatchContext) = with(context) {
