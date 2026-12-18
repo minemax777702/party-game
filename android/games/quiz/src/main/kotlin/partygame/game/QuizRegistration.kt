@@ -3,6 +3,7 @@ package partygame.game
 data class QuizAnswer(val option: Int) : PartyCommand
 
 class QuizRegistration(private val quiz: Quiz) : RegisteredGame {
+    override val active: Boolean get() = quiz.view().phase != QuizPhase.LOBBY
     override val descriptor = GameDescriptor("QUIZ", "Викторина", 2, 8)
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
         "configure" to { input -> GameSettings(input.requiredInt("rounds"), input.requiredInt("seconds"),

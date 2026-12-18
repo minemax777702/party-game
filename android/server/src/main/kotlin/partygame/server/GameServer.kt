@@ -102,7 +102,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             saveRoom(true)
             scheduler.scheduleAtFixedRate({ runCatching {
                 synchronized(lock) {
-                    val changed = party.tick()
+                    val changed = registeredGames.getValue(selectedMode).tick()
                     if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
                 }
             } }, 0, 50, TimeUnit.MILLISECONDS)
@@ -242,10 +242,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
             "reset" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                check(party.active || quiz.view().phase != QuizPhase.LOBBY) { "Игра не запущена" }
+                val game = registeredGames.getValue(selectedMode)
+                check(game.active) { "Игра не запущена" }
                 lobby.finish(session)
-                quiz.reset()
-                party.reset()
+                game.session.reset()
             }
             else -> error("Неизвестная команда")
         }

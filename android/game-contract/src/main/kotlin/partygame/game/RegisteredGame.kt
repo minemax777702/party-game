@@ -3,6 +3,8 @@ package partygame.game
 data class GameDescriptor(val id: String, val title: String, val minimum: Int, val maximum: Int, val rounds: Int? = null)
 
 interface RegisteredGame {
+    val active: Boolean
+    fun tick(): Boolean = false
     val descriptor: GameDescriptor
     val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings>
     val commands: Map<String, CommandDecoder>

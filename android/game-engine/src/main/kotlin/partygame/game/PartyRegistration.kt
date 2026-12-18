@@ -1,6 +1,8 @@
 package partygame.game
 
 class PartyRegistration(private val party: PartyMatch, private val mode: PartyMode) : RegisteredGame {
+    override val active: Boolean get() = party.active
+    override fun tick(): Boolean = party.tick()
     override val descriptor = GameDescriptor(mode.name, mode.title, mode.minimum, mode.maximum, mode.rounds)
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> get() = PartyLifecycleRegistry.get(mode).settingsActions
     override val commands: Map<String, CommandDecoder> get() = PartyLifecycleRegistry.get(mode).commands
