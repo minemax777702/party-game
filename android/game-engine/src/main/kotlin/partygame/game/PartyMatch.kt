@@ -67,6 +67,8 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         override var summary: String
             get() = this@PartyMatch.summary
             set(value) { this@PartyMatch.summary = value }
+        override val wordSeconds: Int
+            get() = this@PartyMatch.wordSeconds
         override val fleetSeconds: Int
             get() = this@PartyMatch.fleetSeconds
         override fun transition(next: PartyStage, duration: Long) = this@PartyMatch.transition(next, duration)
@@ -102,25 +104,17 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         players = LinkedHashMap(participants)
         scores = LinkedHashMap(participants.keys.associateWith { 0 })
         entries.clear(); taps.clear(); votes.clear()
-        val size = when (selected) {
-            PartyMode.WORD_DUEL -> DuelContent.wordDeck.size
-            PartyMode.REACTION, PartyMode.BATTLESHIP -> selected.rounds
-            else -> error("Игра удалена")
-        }
-        deck = (if (selected == PartyMode.WORD_DUEL) DuelContent.wordDeck else (0 until size).toList()).shuffled(random).take(selected.rounds)
+        deck = rules().deck(context, selected.rounds)
         open()
     }
 
     private fun open() {
         entries.clear(); votes.clear(); taps.clear(); results.clear()
         choices = emptyList(); summary = ""; pausedAt = null
-        when (mode) {
-            PartyMode.REACTION -> transition(PartyStage.WAIT, random.nextLong(2500, 6501))
-            PartyMode.WORD_DUEL -> transition(PartyStage.WORDS, wordSeconds * 1000L)
-            PartyMode.BATTLESHIP -> transition(PartyStage.FLEET_SETUP, 120_000)
-            else -> error("Игра недоступна")
-        }
+        rules().open(context)
     }
+
+    private fun rules() = PartyLifecycleRegistry.get(requireNotNull(mode))
 
     private fun transition(next: PartyStage, duration: Long = 0) {
         stage = next
@@ -129,38 +123,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
 
     fun tick(): Boolean {
         if (!active || pausedAt != null || clock() < deadline) return false
-        when (stage) {
-            PartyStage.WAIT -> {
-                stage = PartyStage.SIGNAL
-                deadline += ReactionRules.signalMillis
-                if (taps.size == players.size) context.revealReaction()
-            }
-            PartyStage.SIGNAL -> context.revealReaction()
-            PartyStage.WORDS -> context.beginWordReview()
-            PartyStage.WORD_REVIEW -> context.revealWords()
-            PartyStage.FLEET_SETUP -> {
-                for (id in players.keys) if (id !in votes) {
-                    if (FleetRules.valid(context.fleet(id))) votes[id] = "ready"
-                }
-                if (votes.size == players.size) context.beginFleet()
-                else {
-                    val winner = players.keys.singleOrNull { it in votes }
-                    if (winner != null) scores[winner] = 20
-                    summary = winner?.let { "Победитель: ${players.getValue(it)} · соперник не подготовил флот" } ?: "Время расстановки истекло. Ничья."
-                    transition(PartyStage.RESULTS)
-                }
-            }
-            PartyStage.FLEET_FIRE -> {
-                val id = entries.getValue("turn")
-                summary = "${players.getValue(id)} · время хода истекло"
-                entries["turn"] = context.opponent(id)
-                entries.remove("lastShot")
-                entries.remove("lastTarget")
-                transition(PartyStage.FLEET_FIRE,fleetSeconds * 1000L)
-            }
-            else -> return false
-        }
-        return true
+        return rules().tick(context)
     }
 
     private fun validate(player: String, match: String, currentRound: Int) {

@@ -1,0 +1,35 @@
+package partygame.game
+
+object BattleshipLifecycle : PartyLifecycle {
+    override fun open(context: PartyMatchContext) = with(context) {
+        transition(PartyStage.FLEET_SETUP, 120_000)
+    }
+
+    override fun tick(context: PartyMatchContext): Boolean = with(context) {
+        when (stage) {
+            PartyStage.FLEET_SETUP -> {
+                for (id in players.keys) if (id !in votes) {
+                    if (FleetRules.valid(fleet(id))) votes[id] = "ready"
+                }
+                if (votes.size == players.size) beginFleet()
+                else {
+                    val winner = players.keys.singleOrNull { it in votes }
+                    if (winner != null) scores[winner] = 20
+                    summary = winner?.let { "Победитель: ${players.getValue(it)} · соперник не подготовил флот" }
+                        ?: "Время расстановки истекло. Ничья."
+                    transition(PartyStage.RESULTS)
+                }
+            }
+            PartyStage.FLEET_FIRE -> {
+                val id = entries.getValue("turn")
+                summary = "${players.getValue(id)} · время хода истекло"
+                entries["turn"] = opponent(id)
+                entries.remove("lastShot")
+                entries.remove("lastTarget")
+                transition(PartyStage.FLEET_FIRE, fleetSeconds * 1000L)
+            }
+            else -> return false
+        }
+        true
+    }
+}
