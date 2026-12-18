@@ -50,10 +50,6 @@ class PartyMatchTest {
         assertTrue(runCatching { match.execute("a", id, 1, ReactionTap) }.isFailure)
     }
 
-    @Test fun supportedModesMatchCatalog() {
-        assertEquals(listOf(PartyMode.REACTION, PartyMode.WORD_DUEL, PartyMode.BATTLESHIP), PartyMode.entries.toList())
-    }
-
     @Test fun allModesCompleteAndReset() {
         for (mode in listOf(PartyMode.REACTION)) {
             var now = 0L

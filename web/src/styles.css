@@ -267,3 +267,6 @@ img,svg{display:block}
 
 
 
+
+.question-context{min-width:0;display:flex;flex-direction:column;gap:6px}
+.category{font-size:13px;color:var(--accent);font-weight:650;line-height:1.25}

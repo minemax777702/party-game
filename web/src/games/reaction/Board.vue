@@ -39,4 +39,4 @@ function action(name){emit('command',name,{gameId:props.state.gameId,round:props
   </section>
 </template>
 
-<style src="./styles.css"></style>
+<style scoped src="./styles.css"></style>

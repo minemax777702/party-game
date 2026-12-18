@@ -39,3 +39,8 @@ function outcome(player) { return answerOutcome(player, props.phase) }
     <p v-if="!players.length" class="empty-state">Пока нет игроков</p>
   </div>
 </template>
+
+<style scoped>
+.answer-status{color:var(--muted);display:grid;place-items:center;width:28px;height:28px;flex:none}
+.answer-status.done{color:var(--pending)}
+</style>

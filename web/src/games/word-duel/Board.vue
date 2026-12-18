@@ -93,4 +93,4 @@ function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,
   </section>
 </template>
 
-<style src="./styles.css"></style>
+<style scoped src="./styles.css"></style>

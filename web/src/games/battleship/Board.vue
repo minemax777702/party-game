@@ -136,4 +136,4 @@ const descriptions={unknown:'Неизвестно',ship:'Корабль',hit:'П
   </section>
 </template>
 
-<style src="./styles.css"></style>
+<style scoped src="./styles.css"></style>

@@ -79,7 +79,7 @@ class DuelMatchTest {
     }
 
     @Test fun duelsRejectMoreThanTwoPlayers() {
-        for (mode in listOf(PartyMode.WORD_DUEL, PartyMode.BATTLESHIP)) {
+        for (mode in listOf(PartyMode.WORD_DUEL)) {
             assertTrue(runCatching { PartyMatch({ 0L }).start(mode, players + ("c" to "Саша")) }.isFailure)
         }
     }

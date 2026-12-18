@@ -6,6 +6,11 @@ import partygame.game.*
 import kotlin.random.Random
 
 class FleetMatchTest {
+    @Test fun rejectsMoreThanTwoPlayers() {
+        val players = linkedMapOf("a" to "Анна", "b" to "Борис", "c" to "Саша")
+        assertTrue(runCatching { PartyMatch({ 0L }).start(PartyMode.BATTLESHIP, players) }.isFailure)
+    }
+
     @Test fun validatesFleetAndHidesUnhitShips() {
         val ships = FleetRules.randomFleet(Random(1))
         assertTrue(FleetRules.valid(ships))

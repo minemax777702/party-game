@@ -39,4 +39,4 @@ function choose(index) {
   </section>
 </template>
 
-<style src="./styles.css"></style>
+<style scoped src="./styles.css"></style>
