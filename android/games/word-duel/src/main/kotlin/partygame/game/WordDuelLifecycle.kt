@@ -1,6 +1,10 @@
 package partygame.game
 
 object WordDuelLifecycle : PartyLifecycle {
+    override fun recoveryPolicy(context: PartyMatchContext): PartyRecoveryPolicy =
+        if (canPause(context)) PartyRecoveryPolicy.PAUSE
+        else PartyRecoveryPolicy.KEEP_STATE
+
     override fun canPause(context: PartyMatchContext): Boolean =
         context.stage in listOf(PartyStage.WORDS, PartyStage.WORD_REVIEW)
 

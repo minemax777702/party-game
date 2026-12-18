@@ -1,6 +1,10 @@
 package partygame.game
 
 object ReactionLifecycle : PartyLifecycle {
+    override fun recoveryPolicy(context: PartyMatchContext): PartyRecoveryPolicy =
+        if (context.stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL)) PartyRecoveryPolicy.RESTART_ROUND
+        else PartyRecoveryPolicy.KEEP_STATE
+
     override fun execute(context: PartyMatchContext, request: PartyCommandRequest) {
         with(context) {
             when (val command = request.command) {

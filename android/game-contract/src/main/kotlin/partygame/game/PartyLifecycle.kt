@@ -1,6 +1,8 @@
 package partygame.game
 
 interface PartyLifecycle : PartyViewProvider {
+    fun recoveryPolicy(context: PartyMatchContext): PartyRecoveryPolicy = PartyRecoveryPolicy.KEEP_STATE
+
     fun canPause(context: PartyMatchContext): Boolean = false
 
     fun skip(context: PartyMatchContext) {

@@ -233,8 +233,11 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         entries = LinkedHashMap(saved.entries); votes = LinkedHashMap(saved.votes); taps = LinkedHashMap(saved.taps)
         choices = saved.choices; results = LinkedHashMap(saved.results); summary = saved.summary
         deadline = clock() + saved.remaining
-        pausedAt = if (stage in listOf(PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE)) clock() else null
-        // A restored reaction round restarts to avoid measuring downtime.
-        if (stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL)) open()
+        pausedAt = null
+        when (rules().recoveryPolicy(context)) {
+            PartyRecoveryPolicy.KEEP_STATE -> Unit
+            PartyRecoveryPolicy.PAUSE -> pausedAt = clock()
+            PartyRecoveryPolicy.RESTART_ROUND -> open()
+        }
     }
 }
