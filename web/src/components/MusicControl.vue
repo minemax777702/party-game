@@ -2,9 +2,10 @@
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { gameClockKey } from '../useGame.js'
 import UiButton from './UiButton.vue'
-import { fleetCues, renderFleetEffect } from '../fleetAudio.js'
+import { gameAudio } from '../games/audio.js'
 const remaining = inject(gameClockKey)
 const props = defineProps({ phase: String, paused: Boolean, remoteEnabled: Boolean, remoteVolume: Number, gameState: Object })
+const audioProfile = computed(() => gameAudio(props.gameState?.mode))
 const enabled = ref(false)
 const playing = ref(false)
 const blocked = ref(false)
@@ -14,42 +15,43 @@ let audio
 let attempt = 0
 let effectsContext
 let lastTick = -1
-const fleetBuffers = new Map()
-const fleetSources = new Set()
-let fleetGain
-function stopFleetEffects() {
-  for(const source of fleetSources) { try { source.stop() } catch {} }
-  fleetSources.clear()
+const effectBuffers = new Map()
+const effectSources = new Set()
+let effectGain
+function stopGameEffects() {
+  for(const source of effectSources) { try { source.stop() } catch {} }
+  effectSources.clear()
 }
-function fleetVolume() {
-  if(fleetGain)fleetGain.gain.value=enabled.value&&props.remoteEnabled?Math.min(.85,volume.value*(props.remoteVolume??100)/100*1.6):0
+function effectVolume() {
+  if(effectGain)effectGain.gain.value=enabled.value&&props.remoteEnabled?Math.min(.85,volume.value*(props.remoteVolume??100)/100*1.6):0
 }
-function playFleetCues(cues) {
+function playGameCues(cues) {
   if(!cues.length||!enabled.value||!props.remoteEnabled||effectsContext?.state!=='running')return
-  if(!fleetGain){fleetGain=effectsContext.createGain();fleetGain.connect(effectsContext.destination)}
-  fleetVolume()
+  if(!effectGain){effectGain=effectsContext.createGain();effectGain.connect(effectsContext.destination)}
+  effectVolume()
   const start=effectsContext.currentTime+.015
   for(const cue of cues){
-    let buffer=fleetBuffers.get(cue.name)
+    const key = `${props.gameState?.mode}:${cue.name}`
+    let buffer=effectBuffers.get(key)
     if(!buffer){
-      const samples=renderFleetEffect(cue.name,effectsContext.sampleRate)
+      const samples=audioProfile.value.render(cue.name,effectsContext.sampleRate)
       buffer=effectsContext.createBuffer(1,samples.length,effectsContext.sampleRate)
       buffer.getChannelData(0).set(samples)
-      fleetBuffers.set(cue.name,buffer)
+      effectBuffers.set(key,buffer)
     }
     const source=effectsContext.createBufferSource()
-    source.buffer=buffer;source.connect(fleetGain);fleetSources.add(source)
-    source.onended=()=>{fleetSources.delete(source);source.disconnect()}
+    source.buffer=buffer;source.connect(effectGain);effectSources.add(source)
+    source.onended=()=>{effectSources.delete(source);source.disconnect()}
     source.start(start+cue.delay)
   }
 }
 watch(()=>props.gameState,(current,previous)=>{
-  if(current?.gameId!==previous?.gameId||current?.roomId!==previous?.roomId||current?.phase==='LOBBY')stopFleetEffects()
-  playFleetCues(fleetCues(previous,current))
+  if(current?.gameId!==previous?.gameId||current?.roomId!==previous?.roomId||current?.phase==='LOBBY')stopGameEffects()
+  playGameCues(audioProfile.value.cues(previous,current))
 })
 watch([enabled,volume,()=>props.remoteVolume,()=>props.remoteEnabled],()=>{
-  fleetVolume()
-  if(!enabled.value||!props.remoteEnabled)stopFleetEffects()
+  effectVolume()
+  if(!enabled.value||!props.remoteEnabled)stopGameEffects()
 })
 const track = computed(() => props.phase === 'QUESTION' ? 'question' : props.phase === 'RESULTS' ? 'results' : 'lobby')
 function remember() {
@@ -84,8 +86,8 @@ function effect(notes) {
     tone.start(at); tone.stop(at+.16)
   })
 }
-watch(() => props.phase, (phase, previous) => { lastTick=-1; if(previous && phase==="REVEAL") effect([523,659,784]); if(previous && phase==="RESULTS" && props.gameState?.mode!=="BATTLESHIP") effect([523,659,784,1047]) })
-watch(remaining, remaining => { const second=Math.ceil((remaining||0)/1000); if(props.gameState?.mode!=="BATTLESHIP" && !props.paused && (props.phase==="COUNTDOWN" || props.phase==="QUESTION" && second<=5) && second>0 && second!==lastTick) {lastTick=second;effect([props.phase==="COUNTDOWN"?660:440])} })
+watch(() => props.phase, (phase, previous) => { lastTick=-1; if(previous && phase==="REVEAL") effect([523,659,784]); if(previous && phase==="RESULTS" && audioProfile.value.results) effect([523,659,784,1047]) })
+watch(remaining, remaining => { const second=Math.ceil((remaining||0)/1000); if(audioProfile.value.countdown && !props.paused && (props.phase==="COUNTDOWN" || props.phase==="QUESTION" && second<=5) && second>0 && second!==lastTick) {lastTick=second;effect([props.phase==="COUNTDOWN"?660:440])} })
 function toggle() {
   unlockEffects()
   if (!audio) return
@@ -129,7 +131,7 @@ onMounted(() => {
   audio.addEventListener('error', () => { playing.value = false; if (enabled.value) blocked.value = true })
   if (enabled.value) play()
 })
-onUnmounted(() => { window.removeEventListener('pointerdown',unlockOnGesture);window.removeEventListener('keydown',unlockOnGesture);stopFleetEffects();fleetBuffers.clear();effectsContext?.close(); ++attempt; if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null } })
+onUnmounted(() => { window.removeEventListener('pointerdown',unlockOnGesture);window.removeEventListener('keydown',unlockOnGesture);stopGameEffects();effectBuffers.clear();effectsContext?.close(); ++attempt; if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null } })
 </script>
 <template>
   <div class="music-control">

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fleetCues,fleetEffectNames,renderFleetEffect} from '../src/fleetAudio.js'
+import {fleetCues,fleetEffectNames,renderFleetEffect} from '../src/games/battleship/audio.js'
 for(const name of fleetEffectNames)test(name+' is a bounded original effect',()=>{
   const samples=renderFleetEffect(name)
   assert.ok(samples.length>2000)
