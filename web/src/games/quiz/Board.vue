@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import Icon from './Icon.vue'
-import RoundTimer from './RoundTimer.vue'
+import Icon from '../../components/Icon.vue'
+import RoundTimer from '../../components/RoundTimer.vue'
 const props = defineProps({ state:Object, interactive:Boolean, answered:Boolean, disabled:Boolean, result:Object })
 const emit = defineEmits(['answer'])
 const selected = ref(null)

@@ -1,15 +1,13 @@
 <script setup>
 import { computed } from 'vue'
+import { gameBoard } from '../games/registry.js'
 import Players from '../components/Players.vue'
-import Question from '../components/Question.vue'
 import RoomInfo from '../components/RoomInfo.vue'
 import Countdown from '../components/Countdown.vue'
 import Podium from '../components/Podium.vue'
 import Icon from '../components/Icon.vue'
 import { answerOutcome } from '../state.js'
 import { gameInfo } from '../games.js'
-import PartyBoard from '../components/PartyBoard.vue'
-import FleetBoard from '../components/FleetBoard.vue'
 const props=defineProps({state:Object})
 const selectedGame=computed(()=>gameInfo(props.state.mode))
 const partyActive=computed(()=>!!props.state.party)
@@ -29,11 +27,11 @@ const missedCount=computed(()=>players.value.filter(p=>answerOutcome(p,props.sta
       <RoomInfo :state="state"/>
       <div class="tv-game-meta"><span><Icon name="star" size="21"/>{{selectedGame.id==='QUIZ'?state.settings.rounds+' вопросов':selectedGame.id==='BATTLESHIP'?'Поле 10 × 10':selectedGame.rounds+' раундов'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="21"/>{{state.wordSeconds||45}} с</span><span><Icon name="users" size="21"/>{{selectedGame.maximum===2?'2 игрока':'От '+selectedGame.minimum+' игроков'}}</span></div>
     </section>
-    <FleetBoard v-else-if="state.mode==='BATTLESHIP'&&partyActive" :state="state"/>
+    <component :is="gameBoard(state.mode)" v-else-if="state.mode==='BATTLESHIP'&&partyActive" :state="state"/>
     <Podium v-else-if="results" :players="players" unit="очков"/>
-    <PartyBoard v-else-if="partyActive" :state="state"/>
+    <component :is="gameBoard(state.mode)" v-else-if="partyActive" :state="state"/>
     <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
-    <Question v-else :state="state"/>
+    <component :is="gameBoard(state.mode)" v-else :state="state"/>
     <aside class="panel tv-roster">
       <div class="panel-heading"><h2>{{results?'Результаты':state.phase==='REVEAL'?'Результаты раунда':'Игроки'}}</h2><span class="tag">{{lobby?players.length+' / 8':players.length}}</span></div>
       <Players :players="players" :phase="partyActive&&(['REVEAL','RESULTS'].includes(state.phase)||state.mode==='BATTLESHIP')?'PARTY_SCORE':state.phase"/>

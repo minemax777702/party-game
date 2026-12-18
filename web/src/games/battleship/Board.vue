@@ -1,10 +1,10 @@
 <script setup>
 import {computed,inject,ref,watch} from 'vue'
-import {privateGameKey} from '../useGame.js'
-import {privateKey} from '../games.js'
-import RoundTimer from './RoundTimer.vue'
-import UiButton from './UiButton.vue'
-import Icon from './Icon.vue'
+import {privateGameKey} from '../../useGame.js'
+import {privateKey} from '../../games.js'
+import RoundTimer from '../../components/RoundTimer.vue'
+import UiButton from '../../components/UiButton.vue'
+import Icon from '../../components/Icon.vue'
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
 const personal=inject(privateGameKey,null)

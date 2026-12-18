@@ -1,16 +1,14 @@
 <script setup>
 import { computed, inject, ref, watch } from 'vue'
-import { gameInfo, privateKey } from '../games.js'
-import { privateGameKey, reactionSignalKey } from '../useGame.js'
-import Icon from './Icon.vue'
-import UiButton from './UiButton.vue'
-import RoundTimer from './RoundTimer.vue'
+import { gameInfo, privateKey } from '../../games.js'
+import { privateGameKey } from '../../useGame.js'
+import Icon from '../../components/Icon.vue'
+import UiButton from '../../components/UiButton.vue'
+import RoundTimer from '../../components/RoundTimer.vue'
 
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
 const personal=inject(privateGameKey)
-const synchronizedSignal=inject(reactionSignalKey,null)
-const signal=computed(()=>synchronizedSignal?synchronizedSignal.value:stage.value==='SIGNAL')
 const stage=computed(()=>props.state.party.stage)
 const mode=computed(()=>props.state.mode)
 const info=computed(()=>gameInfo(mode.value))
@@ -48,11 +46,10 @@ watch([wordList,pendingWords],([words,pending])=>{
     if(stage.value==='WORDS'&&!submitted.value)wordInput.value?.focus()
   }
 })
-const isDuel=computed(()=>mode.value==='WORD_DUEL')
 watch([()=>props.state.gameId,()=>props.state.round],()=>{draft.value='';lastSubmittedWord.value=''})
 const timed=computed(()=>props.state.party.timed)
-const duration=computed(()=>({SIGNAL:5,WORDS:props.state.wordSeconds||45,WORD_REVIEW:60})[stage.value]||1)
-const labels={WAIT:'Ожидание сигнала',SIGNAL:'Сигнал',WORDS:'Слова',WORD_REVIEW:'Проверка слов',REVEAL:'Результаты раунда'}
+const duration=computed(()=>({WORDS:props.state.wordSeconds||45,WORD_REVIEW:60})[stage.value]||1)
+const labels={WORDS:'Слова',WORD_REVIEW:'Проверка слов',REVEAL:'Результаты раунда'}
 function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,round:props.state.round,...fields})}
 </script>
 <template>
@@ -63,8 +60,6 @@ function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,
       <span v-else class="tag">{{labels[stage]}}</span>
     </div>
     <p v-if="state.paused" class="question-feedback">Игра на паузе</p>
-    <template v-if="isDuel">
-      <template v-if="mode==='WORD_DUEL'">
         <h1 class="party-prompt">{{stage==='WORD_REVIEW'?'Проверьте слова соперника':'Составьте слова'}}</h1>
         <div class="duel-letters long-letters" :style="{'--letter-count':state.party.letters?.length||10}"><span v-for="(letter,index) in state.party.letters" :key="index">{{letter}}</span></div>
         <form v-if="stage==='WORDS'&&participating&&!submitted" class="party-form" @submit.prevent="submitWord">
@@ -94,17 +89,6 @@ function action(name,fields={}) {emit('command',name,{gameId:props.state.gameId,
         </section>
         <div v-else-if="stage==='WORD_REVIEW'" class="party-wait"><Icon name="users" size="48"/><p>Игроки проверяют слова на смартфонах</p></div>
         <p v-if="stage==='REVEAL'" class="party-summary">{{state.party.summary}}</p>
-      </template>
       <p v-if="stage==='REVEAL'&&participating&&me.partyResult" class="question-feedback">{{me.partyResult.message}} · {{me.partyResult.points>0?'+':''}}{{me.partyResult.points}} очков</p>
-    </template>
-    <template v-else-if="mode==='REACTION'&&['WAIT','SIGNAL'].includes(stage)">
-      <button v-if="participating" type="button" class="reaction-pad" :class="{signal,submitted}" :disabled="!ready" @click="action('tap')"><Icon :name="submitted?'check':'bolt'" size="56"/><strong>{{submitted?'Принято':signal?'ЖМИ!':'Ждите'}}</strong><span>{{submitted?'Ожидаем результаты':signal?'Нажмите сейчас':'Не нажимайте до сигнала'}}</span></button>
-      <div v-else class="reaction-pad" :class="{signal}"><Icon name="bolt" size="64"/><strong>{{signal?'ЖМИ!':'Ждите сигнала'}}</strong><span>Нажимайте на смартфоне</span></div>
-    </template>
-    <template v-else>
-      <h1 class="party-prompt">{{state.party.prompt}}</h1>
-      <div v-if="state.party.summary" class="party-summary"><Icon name="info"/><strong>{{state.party.summary}}</strong></div>
-      <p v-if="participating&&me.partyResult" class="question-feedback">{{me.partyResult.message}} · {{me.partyResult.points>0?'+':''}}{{me.partyResult.points}} очков</p>
-    </template>
   </section>
 </template>

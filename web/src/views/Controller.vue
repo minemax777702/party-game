@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
+import { gameBoard } from '../games/registry.js'
 import Players from '../components/Players.vue'
-import Question from '../components/Question.vue'
 import RoomInfo from '../components/RoomInfo.vue'
 import GameSettings from '../components/GameSettings.vue'
 import Countdown from '../components/Countdown.vue'
@@ -12,8 +12,6 @@ import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
 import { rank, invitationCode } from '../state.js'
 import { games, gameInfo, gameTitle } from '../games.js'
-import PartyBoard from '../components/PartyBoard.vue'
-import FleetBoard from '../components/FleetBoard.vue'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean})
 const emit=defineEmits(['command'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35),wordSeconds=ref(45)
@@ -70,16 +68,15 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <div v-else class="action-footer"><p class="muted text-center">Ожидаем начала игры</p><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
     <template v-else-if="state.phase==='RESULTS'">
-      <FleetBoard v-if="state.mode==='BATTLESHIP'" :state="state" :me="me" interactive disabled/>
+      <component :is="gameBoard(state.mode)" v-if="state.mode==='BATTLESHIP'" :state="state" :me="me" interactive disabled/>
       <Podium :players="state.players" unit="очков"/>
       <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
       <div v-if="me.host" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
     </template>
     <template v-else>
-      <FleetBoard v-if="state.mode==='BATTLESHIP'&&partyActive" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
-      <PartyBoard v-else-if="partyActive" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
+      <component :is="gameBoard(state.mode)" v-if="partyActive" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
       <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
-      <Question v-else :state="state" :interactive="me.participating" :answered="me.answered" :result="me.result" :disabled="!ready" @answer="send('answer',{gameId:state.gameId,round:state.round,option:$event})"/>
+      <component :is="gameBoard(state.mode)" v-else :state="state" :interactive="me.participating" :answered="me.answered" :result="me.result" :disabled="!ready" @answer="send('answer',{gameId:state.gameId,round:state.round,option:$event})"/>
       <section v-if="!partyActive&&state.phase==='REVEAL'&&me.participating" class="panel personal-result">
         <div class="result-symbol" :class="{negative:!me.result?.correct}"><Icon :name="me.result?.correct?'check':'close'" size="25"/></div>
         <div class="result-text"><h2>{{me.result?.correct?'Правильный ответ':me.result?'Неверный ответ':'Время вышло'}}</h2><small>{{place}} место · {{me.score}} очков</small></div>
