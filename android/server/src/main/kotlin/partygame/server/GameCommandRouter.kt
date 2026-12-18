@@ -3,35 +3,41 @@ package partygame.server
 import org.json.JSONObject
 import partygame.game.*
 
-internal class GameCommandRouter(private val party: PartyMatch, private val quiz: Quiz) {
-    fun execute(action: String, id: String, request: JSONObject): Boolean {
-        when (action) {
-            "arrangeFleet" -> {
-                val ships = request.getJSONArray("ships")
-                require(ships.length() <= 10)
-                party.execute(id,request.getString("gameId"),request.getInt("round"), ArrangeFleet((0 until ships.length()).map { index ->
-                    val ship = ships.getJSONArray(index)
-                    require(ship.length() in 1..4)
-                    (0 until ship.length()).map { ship.getInt(it) }
-                }))
-            }
-            "randomizeFleet" -> party.execute(id,request.getString("gameId"),request.getInt("round"), RandomizeFleet)
-            "readyFleet" -> party.execute(id,request.getString("gameId"),request.getInt("round"), ReadyFleet)
-            "shootFleet" -> party.execute(id,request.getString("gameId"),request.getInt("round"), ShootFleet(request.getInt("cell")))
-            "word" -> party.execute(id, request.getString("gameId"), request.getInt("round"), SubmitWord(request.getString("text")))
-            "confirmWords" -> {
-                val excluded = request.getJSONArray("excluded")
-                party.execute(id, request.getString("gameId"), request.getInt("round"), ConfirmWords((0 until excluded.length()).map { excluded.getString(it) }))
-            }
-            "doneWords" -> party.execute(id, request.getString("gameId"), request.getInt("round"), FinishWords)
-            "tap" -> party.execute(id, request.getString("gameId"), request.getInt("round"), ReactionTap)
-            "answer" -> quiz.answer(id, request.getInt("round"), request.getInt("option"), request.getString("gameId"))
-            else -> return false
-        }
+internal class GameCommandRouter(private val games: Map<String, RegisteredGame>) {
+    fun execute(mode: String, action: String, id: String, request: JSONObject): Boolean {
+        val route = routes[action] ?: return false
+        require(route.mode == mode) { "Команда недоступна для выбранной игры" }
+        val game = games.getValue(mode)
+        game.execute(PartyCommandRequest(id, request.getString("gameId"), request.getInt("round"), route.decode(request)))
         return true
     }
 
+    private data class Route(val mode: String, val decode: (JSONObject) -> PartyCommand)
+
     companion object {
-        val actions = setOf("arrangeFleet", "randomizeFleet", "readyFleet", "shootFleet", "word", "confirmWords", "doneWords", "tap", "answer")
+        private val routes = mapOf(
+            "arrangeFleet" to Route("BATTLESHIP") { request ->
+                val ships = request.getJSONArray("ships")
+                require(ships.length() <= 10)
+                ArrangeFleet((0 until ships.length()).map { index ->
+                    val ship = ships.getJSONArray(index)
+                    require(ship.length() in 1..4)
+                    (0 until ship.length()).map { ship.getInt(it) }
+                })
+            },
+            "randomizeFleet" to Route("BATTLESHIP") { RandomizeFleet },
+            "readyFleet" to Route("BATTLESHIP") { ReadyFleet },
+            "shootFleet" to Route("BATTLESHIP") { ShootFleet(it.getInt("cell")) },
+            "word" to Route("WORD_DUEL") { SubmitWord(it.getString("text")) },
+            "confirmWords" to Route("WORD_DUEL") { request ->
+                val excluded = request.getJSONArray("excluded")
+                ConfirmWords((0 until excluded.length()).map { excluded.getString(it) })
+            },
+            "doneWords" to Route("WORD_DUEL") { FinishWords },
+            "tap" to Route("REACTION") { ReactionTap },
+            "answer" to Route("QUIZ") { QuizAnswer(it.getInt("option")) }
+        )
+
+        val actions: Set<String> get() = routes.keys
     }
 }

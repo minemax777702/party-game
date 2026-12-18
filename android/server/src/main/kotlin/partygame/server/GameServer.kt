@@ -61,7 +61,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         savedRoom?.party?.let(::restore)
     }
     private val registeredGames = (listOf(QuizRegistration(quiz)) + PartyMode.supported.map { PartyRegistration(party, it) }).associateBy { it.descriptor.id }
-    private val gameCommands = GameCommandRouter(party, quiz)
+    private val gameCommands = GameCommandRouter(registeredGames)
     private var selectedMode = savedRoom?.mode ?: "QUIZ"
     private var lastPublish = 0L
     private var musicEnabled = saved?.musicEnabled ?: true
@@ -245,7 +245,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 lobby.start(session)
                 game.start(connected.associate { it.id to it.name })
             }
-            in GameCommandRouter.actions -> gameCommands.execute(action, id, request)
+            in GameCommandRouter.actions -> gameCommands.execute(selectedMode, action, id, request)
             "next" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
                 if (party.active) party.next() else quiz.next()
