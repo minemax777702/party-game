@@ -6,7 +6,7 @@ import kotlin.random.Random
 class PartyMatch(private val clock: () -> Long, private val random: Random = Random.Default,
     private val isLearnedWord: (String) -> Boolean = { false },
     private val rememberWords: (Set<String>) -> Unit = {}
-) {
+) : GameSession<PartyView?, PartyCheckpoint?> {
     private var mode: PartyMode? = null
     private var gameId = ""
     private var round = 0
@@ -131,32 +131,32 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         results[player] = PartyRoundResult(points, message)
     }
 
-    fun pause() {
+    override fun pause() {
         tick()
         check(active && pausedAt == null && rules().canPause(context))
         pausedAt = clock()
     }
 
-    fun resume() {
+    override fun resume() {
         val at = pausedAt ?: error("Игра не на паузе")
         deadline += (clock() - at).coerceAtLeast(0)
         pausedAt = null
     }
 
-    fun skip() {
+    override fun skip() {
         tick()
         check(active && pausedAt == null)
         rules().skip(context)
     }
 
-    fun next() {
+    override fun next() {
         check(stage == PartyStage.REVEAL)
         if (round == requireNotNull(mode).rounds) transition(PartyStage.RESULTS)
         else { round++; open() }
     }
-    fun reset() { mode = null; pausedAt = null }
+    override fun reset() { mode = null; pausedAt = null }
 
-    fun view(): PartyView? {
+    override fun view(): PartyView? {
         val current = mode ?: return null
         tick()
         val publicState = rules().publicState(context)
@@ -190,13 +190,17 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         return rules().privateState(context, player)
     }
 
-    fun checkpoint(): PartyCheckpoint? {
+    override fun checkpoint(): PartyCheckpoint? {
         val selected = mode ?: return null
         return PartyCheckpoint(selected, gameId, round, stage, (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
             players.toMap(), scores.toMap(), deck, entries.toMap(), votes.toMap(), taps.toMap(), choices, results.toMap(), summary)
     }
 
-    fun restore(saved: PartyCheckpoint) {
+    override fun restore(saved: PartyCheckpoint?) {
+        if (saved == null) {
+            reset()
+            return
+        }
         require(saved.mode in PartyMode.supported)
         require(saved.round in 1..saved.mode.rounds && saved.players.size in saved.mode.minimum..saved.mode.maximum)
         mode = saved.mode; gameId = saved.gameId; round = saved.round; stage = saved.stage

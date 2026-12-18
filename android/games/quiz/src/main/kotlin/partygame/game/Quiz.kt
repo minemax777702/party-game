@@ -24,7 +24,7 @@ data class QuizCheckpoint(
 ) : java.io.Serializable
 
 class Quiz(private val questions: List<Question>, private val clock: () -> Long,
-    private val roundMillis: Long? = null, private val random: Random = Random.Default) {
+    private val roundMillis: Long? = null, private val random: Random = Random.Default) : GameSession<QuizView, QuizCheckpoint> {
     private var phase = QuizPhase.LOBBY
     private var index = -1
     private var deadline = 0L
@@ -42,10 +42,10 @@ class Quiz(private val questions: List<Question>, private val clock: () -> Long,
         require(questions.all { it.options.size == 4 && it.options.distinct().size == 4 && it.correct in it.options.indices })
     }
 
-    fun checkpoint(): QuizCheckpoint = QuizCheckpoint(phase, index, (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
+    override fun checkpoint(): QuizCheckpoint = QuizCheckpoint(phase, index, (deadline - (pausedAt ?: clock())).coerceAtLeast(0),
         selected.toList(), stats.toMap(), answers.toMap(), gameId, settings, previousQuestions.toSet())
 
-    fun restore(saved: QuizCheckpoint) {
+    override fun restore(saved: QuizCheckpoint) {
         require(saved.index in -1 until saved.selected.size)
         require(saved.settings.seconds in 10..60 && saved.settings.rounds in 1..30)
         phase = saved.phase
@@ -140,28 +140,28 @@ class Quiz(private val questions: List<Question>, private val clock: () -> Long,
             fastest = if (correct) minOf(old.fastest ?: elapsed, elapsed) else old.fastest)
         if (answers.size == stats.size) reveal()
     }
-    fun pause() {
+    override fun pause() {
         tick()
         check(phase in listOf(QuizPhase.COUNTDOWN, QuizPhase.QUESTION, QuizPhase.REVEAL) && pausedAt == null)
         pausedAt = clock()
     }
-    fun resume() {
+    override fun resume() {
         val at = pausedAt ?: error("Игра не на паузе")
         deadline += (clock() - at).coerceAtLeast(0)
         pausedAt = null
     }
-    fun skip() {
+    override fun skip() {
         tick()
         check(phase == QuizPhase.QUESTION)
         pausedAt = null
         reveal()
     }
-    fun next() {
+    override fun next() {
         tick()
         check(phase == QuizPhase.REVEAL && pausedAt == null) { "Дождитесь окончания раунда" }
         advance()
     }
-    fun reset() {
+    override fun reset() {
         phase = QuizPhase.LOBBY
         index = -1
         pausedAt = null
@@ -169,7 +169,7 @@ class Quiz(private val questions: List<Question>, private val clock: () -> Long,
         stats.clear()
         selected = emptyList()
     }
-    fun view(): QuizView {
+    override fun view(): QuizView {
         tick()
         val q = selected.getOrNull(index)
         val visible = phase == QuizPhase.QUESTION || phase == QuizPhase.REVEAL
