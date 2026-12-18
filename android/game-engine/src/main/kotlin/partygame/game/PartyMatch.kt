@@ -113,7 +113,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         when (stage) {
             PartyStage.WAIT -> {
                 stage = PartyStage.SIGNAL
-                deadline += 5000
+                deadline += ReactionRules.signalMillis
                 if (taps.size == players.size) revealReaction()
             }
             PartyStage.SIGNAL -> revealReaction()
@@ -154,7 +154,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
         validate(player, match, currentRound)
         check(mode == PartyMode.REACTION && stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL))
         check(player !in taps) { "Нажатие уже принято" }
-        taps[player] = if (stage == PartyStage.WAIT) -1 else (5000 - (deadline - clock())).coerceIn(0, 5000)
+        taps[player] = if (stage == PartyStage.WAIT) -1 else (ReactionRules.signalMillis - (deadline - clock())).coerceIn(0, ReactionRules.signalMillis)
         if (stage == PartyStage.SIGNAL && taps.size == players.size) revealReaction()
     }
 
@@ -288,18 +288,10 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     }
 
     private fun revealReaction() {
-        val valid = taps.filterValues { it >= 0 }.entries.sortedWith(compareBy({ it.value }, { it.key }))
-        val awards = listOf(100, 60, 30)
-        for (id in players.keys) {
-            val value = taps[id]
-            val points = when {
-                value == null -> 0
-                value < 0 -> -50
-                else -> awards.getOrElse(valid.indexOfFirst { it.key == id }.coerceAtLeast(0)) { 0 }
-            }
-            award(id, points, when { value == null -> "Без нажатия"; value < 0 -> "Фальстарт"; else -> "${value} мс" })
+        ReactionRules.results(players.keys, taps).forEach { (id, result) ->
+            award(id, result.points, result.message)
         }
-        summary = valid.firstOrNull()?.let { "Первый: ${players[it.key]} · ${it.value} мс" } ?: "Нет правильных нажатий"
+        summary = ReactionRules.summary(players, taps)
         transition(PartyStage.REVEAL)
     }
 
@@ -363,7 +355,7 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
             if (current == PartyMode.WORD_DUEL) DuelContent.words[deck[round - 1]].first else null,
             if (current == PartyMode.REACTION) when (stage) {
                 PartyStage.WAIT -> deadline
-                PartyStage.SIGNAL -> deadline - 5000
+                PartyStage.SIGNAL -> deadline - ReactionRules.signalMillis
                 else -> null
             } else null,
             if (current == PartyMode.BATTLESHIP) players.keys.associateWith { fleetMarks(it,false) } else emptyMap(),

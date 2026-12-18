@@ -25,10 +25,10 @@ android {
         }
     }
     sourceSets {
-        getByName("main").java.srcDirs("../lobby/src/main/kotlin", "../game-engine/src/main/kotlin", "../server/src/main/kotlin")
+        getByName("main").java.srcDirs("../lobby/src/main/kotlin", "../game-engine/src/main/kotlin", "../server/src/main/kotlin", "../games/quiz/src/main/kotlin", "../games/word-duel/src/main/kotlin", "../games/battleship/src/main/kotlin", "../games/reaction/src/main/kotlin")
         getByName("main").assets.srcDir("../../web/dist")
         getByName("main").java.srcDir(layout.buildDirectory.dir("generated/wordDictionary"))
-        getByName("test").java.srcDirs("../lobby/src/test/kotlin", "../game-engine/src/test/kotlin")
+        getByName("test").java.srcDirs("../lobby/src/test/kotlin", "../game-engine/src/test/kotlin", "../games/quiz/src/test/kotlin", "../games/word-duel/src/test/kotlin", "../games/battleship/src/test/kotlin", "../games/reaction/src/test/kotlin")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
