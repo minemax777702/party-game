@@ -60,6 +60,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         configureFleet(savedRoom?.fleetSeconds ?: 30)
         savedRoom?.party?.let(::restore)
     }
+    private val gameCommands = GameCommandRouter(party, quiz)
     private var selectedMode = savedRoom?.mode ?: "QUIZ"
     private var lastPublish = 0L
     private var musicEnabled = saved?.musicEnabled ?: true
@@ -244,27 +245,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 if (mode == null) quiz.start(connected.map { it.id }.toSet())
                 else party.start(mode, connected.associate { it.id to it.name })
             }
-            "arrangeFleet" -> {
-                val ships = request.getJSONArray("ships")
-                require(ships.length() <= 10)
-                party.arrangeFleet(id,request.getString("gameId"),request.getInt("round"),(0 until ships.length()).map { index ->
-                    val ship = ships.getJSONArray(index)
-                    require(ship.length() in 1..4)
-                    (0 until ship.length()).map { ship.getInt(it) }
-                })
-            }
-            "randomizeFleet" -> party.randomizeFleet(id,request.getString("gameId"),request.getInt("round"))
-            "readyFleet" -> party.readyFleet(id,request.getString("gameId"),request.getInt("round"))
-            "shootFleet" -> party.shootFleet(id,request.getString("gameId"),request.getInt("round"),request.getInt("cell"))
-            "word" -> party.word(id, request.getString("gameId"), request.getInt("round"), request.getString("text"))
-            "confirmWords" -> {
-                val excluded = request.getJSONArray("excluded")
-                party.confirmWords(id, request.getString("gameId"), request.getInt("round"),
-                    (0 until excluded.length()).map { excluded.getString(it) })
-            }
-            "doneWords" -> party.doneWords(id, request.getString("gameId"), request.getInt("round"))
-            "tap" -> party.tap(id, request.getString("gameId"), request.getInt("round"))
-            "answer" -> quiz.answer(id, request.getInt("round"), request.getInt("option"), request.getString("gameId"))
+            in GameCommandRouter.actions -> gameCommands.execute(action, id, request)
             "next" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
                 if (party.active) party.next() else quiz.next()
