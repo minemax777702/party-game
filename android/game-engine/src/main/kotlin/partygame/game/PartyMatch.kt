@@ -76,18 +76,13 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     val active: Boolean get() = mode != null
     private val gameSettings = PartyLifecycleRegistry.defaultSettings().toMutableMap()
 
-    val wordSeconds: Int get() = context.wordSeconds
-    val fleetSeconds: Int get() = context.fleetSeconds
+    fun settings(mode: PartyMode): PartyGameSettings = gameSettings.getValue(mode)
 
     fun configure(mode: PartyMode, settings: PartyGameSettings) {
         check(!active) { "Изменить настройки можно только в лобби" }
         require(PartyLifecycleRegistry.get(mode).defaultSettings()::class == settings::class)
         gameSettings[mode] = settings
     }
-
-    fun configureFleet(seconds: Int) = configure(PartyMode.BATTLESHIP, BattleshipSettings(seconds))
-
-    fun configureWordSeconds(seconds: Int) = configure(PartyMode.WORD_DUEL, WordDuelSettings(seconds))
 
     fun start(selected: PartyMode, participants: Map<String, String>) {
         check(!active)
@@ -130,30 +125,6 @@ class PartyMatch(private val clock: () -> Long, private val random: Random = Ran
     fun execute(player: String, match: String, currentRound: Int, command: PartyCommand) {
         rules().execute(context, PartyCommandRequest(player, match, currentRound, command))
     }
-
-    fun tap(player: String, match: String, currentRound: Int) =
-        execute(player, match, currentRound, ReactionTap)
-
-    fun arrangeFleet(player: String, match: String, currentRound: Int, ships: List<List<Int>>) =
-        execute(player, match, currentRound, ArrangeFleet(ships))
-
-    fun randomizeFleet(player: String, match: String, currentRound: Int) =
-        execute(player, match, currentRound, RandomizeFleet)
-
-    fun readyFleet(player: String, match: String, currentRound: Int) =
-        execute(player, match, currentRound, ReadyFleet)
-
-    fun shootFleet(player: String, match: String, currentRound: Int, cell: Int) =
-        execute(player, match, currentRound, ShootFleet(cell))
-
-    fun confirmWords(player: String, match: String, currentRound: Int, excluded: List<String>) =
-        execute(player, match, currentRound, ConfirmWords(excluded))
-
-    fun word(player: String, match: String, currentRound: Int, input: String) =
-        execute(player, match, currentRound, SubmitWord(input))
-
-    fun doneWords(player: String, match: String, currentRound: Int) =
-        execute(player, match, currentRound, FinishWords)
 
     private fun award(player: String, points: Int, message: String) {
         scores[player] = scores.getValue(player) + points

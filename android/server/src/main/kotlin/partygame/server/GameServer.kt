@@ -1,5 +1,7 @@
 package partygame.server
 
+import partygame.game.*
+
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.os.SystemClock
