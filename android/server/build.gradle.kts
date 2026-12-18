@@ -13,7 +13,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
-    implementation(project(":lobby"))
+    api(project(":lobby"))
     implementation(project(":quiz"))
     implementation(project(":game-engine"))
     api("org.nanohttpd:nanohttpd:2.3.1")

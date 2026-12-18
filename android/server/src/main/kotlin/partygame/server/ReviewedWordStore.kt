@@ -5,7 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import java.util.Locale
 
-internal class ReviewedWordStore(private val file: File) : AutoCloseable {
+class ReviewedWordStore(private val file: File) : AutoCloseable {
     private var database: SQLiteDatabase? = null
 
     private fun open(): SQLiteDatabase {
