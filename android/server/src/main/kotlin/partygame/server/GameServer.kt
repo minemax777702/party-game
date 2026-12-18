@@ -60,6 +60,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         configure(PartyMode.BATTLESHIP, BattleshipSettings(savedRoom?.fleetSeconds ?: 30))
         savedRoom?.party?.let(::restore)
     }
+    private val registeredGames = (listOf(QuizRegistration(quiz)) + PartyMode.supported.map { PartyRegistration(party, it) }).associateBy { it.descriptor.id }
     private val gameCommands = GameCommandRouter(party, quiz)
     private var selectedMode = savedRoom?.mode ?: "QUIZ"
     private var lastPublish = 0L
@@ -205,20 +206,20 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "selectGame" -> {
                 check(lobby.snapshot().phase == LobbyPhase.WAITING)
                 val choice = request.getString("mode")
-                require(choice == "QUIZ" || PartyMode.supported.any { it.name == choice })
+                require(choice in registeredGames)
                 selectedMode = choice
             }
             "configureFleet" -> {
                 check(selectedMode == "BATTLESHIP" && lobby.snapshot().phase == LobbyPhase.WAITING)
-                party.configure(PartyMode.BATTLESHIP, BattleshipSettings(request.getInt("seconds")))
+                registeredGames.getValue(selectedMode).configure(BattleshipSettings(request.getInt("seconds")))
             }
             "configureWordDuel" -> {
                 check(selectedMode == "WORD_DUEL" && lobby.snapshot().phase == LobbyPhase.WAITING)
-                party.configure(PartyMode.WORD_DUEL, WordDuelSettings(request.getInt("seconds")))
+                registeredGames.getValue(selectedMode).configure(WordDuelSettings(request.getInt("seconds")))
             }
             "configure" -> {
                 check(selectedMode == "QUIZ")
-                quiz.configure(GameSettings(request.getInt("rounds"), request.getInt("seconds"),
+                registeredGames.getValue(selectedMode).configure(GameSettings(request.getInt("rounds"), request.getInt("seconds"),
                     "all", request.getString("difficulty"),
                     request.getBoolean("speedBonus"), request.getBoolean("streakBonus"), request.getBoolean("automatic")))
             }
@@ -239,11 +240,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "start" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
                 val connected = lobby.snapshot().players.filter { it.connected }
-                val mode = if (selectedMode == "QUIZ") null else PartyMode.valueOf(selectedMode)
-                require(connected.size in (mode?.minimum ?: 2)..(mode?.maximum ?: 8)) { "Неподходящее количество игроков" }
+                val game = registeredGames.getValue(selectedMode)
+                require(connected.size in game.descriptor.minimum..game.descriptor.maximum) { "Неподходящее количество игроков" }
                 lobby.start(session)
-                if (mode == null) quiz.start(connected.map { it.id }.toSet())
-                else party.start(mode, connected.associate { it.id to it.name })
+                game.start(connected.associate { it.id to it.name })
             }
             in GameCommandRouter.actions -> gameCommands.execute(action, id, request)
             "next" -> {
@@ -335,8 +335,12 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
             choices.put(item)
         }
-        val games = JSONArray().put(JSONObject().put("id", "QUIZ").put("title", "Викторина").put("minimum", 2))
-        PartyMode.supported.forEach { games.put(JSONObject().put("id", it.name).put("title", it.title).put("minimum", it.minimum).put("maximum", it.maximum).put("rounds", it.rounds)) }
+        val games = JSONArray()
+        registeredGames.values.forEach { game ->
+            val descriptor = game.descriptor
+            games.put(JSONObject().put("id", descriptor.id).put("title", descriptor.title)
+                .put("minimum", descriptor.minimum).put("maximum", descriptor.maximum).put("rounds", descriptor.rounds))
+        }
         val partyData = extra?.let {
             JSONObject().put("stage", it.stage.name).put("prompt", it.prompt).put("choices", choices)
                 .put("summary", it.summary).put("timed", it.stage in listOf(PartyStage.SIGNAL, PartyStage.WORDS, PartyStage.WORD_REVIEW, PartyStage.FLEET_SETUP, PartyStage.FLEET_FIRE))

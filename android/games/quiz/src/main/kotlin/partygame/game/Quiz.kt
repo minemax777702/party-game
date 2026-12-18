@@ -7,7 +7,7 @@ data class Question(val text: String, val options: List<String>, val correct: In
     val category: String = "general", val difficulty: String = "easy", val explanation: String = "") : java.io.Serializable
 data class GameSettings(val rounds: Int = 10, val seconds: Int = 20, val category: String = "all",
     val difficulty: String = "mixed", val speedBonus: Boolean = true, val streakBonus: Boolean = true,
-    val automatic: Boolean = true) : java.io.Serializable
+    val automatic: Boolean = true) : java.io.Serializable, PartyGameSettings
 enum class QuizPhase { LOBBY, COUNTDOWN, QUESTION, REVEAL, RESULTS }
 data class PlayerResult(val option: Int, val correct: Boolean, val points: Int, val millis: Long) : java.io.Serializable
 data class PlayerStats(val score: Int = 0, val correct: Int = 0, val streak: Int = 0, val bestStreak: Int = 0, val fastest: Long? = null) : java.io.Serializable
