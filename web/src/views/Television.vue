@@ -36,7 +36,7 @@ const missedCount=computed(()=>players.value.filter(p=>answerOutcome(p,props.sta
     <Question v-else :state="state"/>
     <aside class="panel tv-roster">
       <div class="panel-heading"><h2>{{results?'Результаты':state.phase==='REVEAL'?'Результаты раунда':'Игроки'}}</h2><span class="tag">{{lobby?players.length+' / 8':players.length}}</span></div>
-      <Players v-else :players="players" :phase="partyActive&&(['REVEAL','RESULTS'].includes(state.phase)||state.mode==='BATTLESHIP')?'PARTY_SCORE':state.phase"/>
+      <Players :players="players" :phase="partyActive&&(['REVEAL','RESULTS'].includes(state.phase)||state.mode==='BATTLESHIP')?'PARTY_SCORE':state.phase"/>
       <div class="tv-roster-footer"><Icon :name="results?'trophy':state.phase==='QUESTION'?'check':state.locked?'lock':'users'" size="19"/><span>{{results?'Игра завершена':lobby?(state.locked?'Комната закрыта':connected+' в сети · ожидание старта'):state.phase==='QUESTION'?state.mode==='BATTLESHIP'?(state.party.stage==='FLEET_SETUP'?answered+' / 2 готовы':'Выстрел '+state.round):answered+' из '+players.length+' ответили':state.phase==='COUNTDOWN'?'Следующий раунд':partyActive?'Очки начислены':correctCount+' верно · '+incorrectCount+' неверно · '+missedCount+' без ответа'}}</span></div>
     </aside>
   </div>
