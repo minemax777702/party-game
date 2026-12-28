@@ -76,13 +76,31 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             push.connectionLostTimeout = 30
             push.start()
             saveRoom(true)
-            scheduler.scheduleAtFixedRate({ runCatching {
-                synchronized(lock) {
-                    val changed = registeredGames[selectedMode]?.tick() == true
-                    if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
-                }
-            } }, 0, 50, TimeUnit.MILLISECONDS)
+            scheduleNextTick(0)
         } catch (error: Exception) { shutdown(); throw error }
+    }
+
+    private fun scheduleNextTick(delayMillis: Long) {
+        if (scheduler.isShutdown) return
+        try {
+            scheduler.schedule({
+                var nextDelay = 1000L
+                try {
+                    synchronized(lock) {
+                        val game = registeredGames[selectedMode]
+                        val changed = game?.tick() == true
+                        if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
+                        if (game != null) nextDelay = 50L
+                    }
+                } catch (_: Exception) {
+                    nextDelay = 50L
+                } finally {
+                    scheduleNextTick(nextDelay)
+                }
+            }, delayMillis, TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            if (!scheduler.isShutdown) throw IllegalStateException("Не удалось запланировать обновление комнаты")
+        }
     }
 
     fun discardRoom() = synchronized(lock) { persistenceEnabled = false; RoomStorage.delete(checkpointFile) }
