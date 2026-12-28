@@ -53,16 +53,29 @@ dependencies {
 }
 
 val webDirectory = rootProject.layout.projectDirectory.dir("web")
+
 val buildWeb by tasks.registering(Exec::class) {
     workingDir(webDirectory.asFile)
     commandLine("npm", "run", "build")
-    inputs.dir(webDirectory.dir("src"))
-    inputs.dir(webDirectory.dir("scripts"))
-    inputs.file(webDirectory.file("package.json"))
-    inputs.file(webDirectory.file("vite.config.js"))
-    inputs.file(webDirectory.file("tailwind.config.js"))
-    inputs.file(webDirectory.file("postcss.config.js"))
-    inputs.file(webDirectory.file("index.html"))
+
+    inputs.files(
+        webDirectory.asFileTree.matching {
+            include("src/**")
+            include("scripts/**")
+            include("public/**")
+            include("package.json")
+            include("package-lock.json")
+            include("vite.config.*")
+            include("tailwind.config.*")
+            include("postcss.config.*")
+            include("index.html")
+            exclude("public/music/**")
+        }
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+
     outputs.dir(webDirectory.dir("dist"))
 }
-tasks.named("preBuild") { dependsOn(buildWeb) }
+
+tasks.named("preBuild") {
+    dependsOn(buildWeb)
+}
