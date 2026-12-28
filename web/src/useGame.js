@@ -22,6 +22,7 @@ export function useGame(role) {
   let latest = null
   let anchor = { remaining: 0, at: 0, running: false }
   let socket, retry, poll, heartbeat, clock, watchdog
+  let reconnectDelay = 1000
   let stopped = false, reading = false, epoch = 0, heartbeatPending = false
 
   function save(value) {
@@ -164,24 +165,39 @@ export function useGame(role) {
     }
   }
 
+  function scheduleReconnect() {
+    if (stopped) return
+    clearTimeout(retry)
+    const delay = reconnectDelay + Math.random() * 500
+    reconnectDelay = Math.min(reconnectDelay * 2, 15000)
+    retry = setTimeout(connect, delay)
+  }
+
   function connect() {
-    if (stopped || !window.WebSocket) return
+    if (stopped || !window.WebSocket || socket?.readyState === 0 || socket?.readyState === 1) return
     try {
       const connection = new WebSocket('ws://' + location.hostname + ':8081')
       socket = connection
-      connection.onopen = () => { if (!stopped && session.value) command('reconnect', {}, true) }
+      connection.onopen = () => {
+        if (stopped || socket !== connection) return
+        if (session.value) command('reconnect', {}, true)
+      }
       connection.onmessage = event => {
         if (stopped || socket !== connection) return
-        try { apply(JSON.parse(event.data)) } catch {}
+        try {
+          const value = JSON.parse(event.data)
+          if (value?.type === 'state') reconnectDelay = 1000
+          apply(value)
+        } catch {}
       }
       connection.onerror = () => connection.close()
       connection.onclose = () => {
         if (!stopped && socket === connection) {
           refresh()
-          retry = setTimeout(connect, 2000)
+          scheduleReconnect()
         }
       }
-    } catch { retry = setTimeout(connect, 2000) }
+    } catch { scheduleReconnect() }
   }
 
   onMounted(() => {
