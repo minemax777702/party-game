@@ -44,6 +44,13 @@ jobs:
             npm install --no-audit --no-fund
           fi
           npm test
+      - name: Save dependency lock for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-lock
+          path: web/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Set build version
         run: echo "PARTY_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Build web assets once
@@ -89,6 +96,28 @@ jobs:
           cp android/host/build/outputs/apk/release/*.apk party-game.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs party-game.apk
           python3 -c 'import json, hashlib, os; from pathlib import Path; p=Path("party-game.apk"); print(json.dumps({"versionCode":100+int(os.environ["GITHUB_RUN_NUMBER"]),"versionName":"0.8.0","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"signedForUpdates":True}))' > update.json
+      - name: APK size breakdown
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import zipfile
+          from pathlib import Path
+          from collections import defaultdict
+          apk = Path("party-game.apk")
+          print(f"## APK size: {apk.stat().st_size:,} bytes")
+          groups = defaultdict(int)
+          with zipfile.ZipFile(apk) as archive:
+              for item in archive.infolist():
+                  groups[item.filename.split("/")[0]] += item.compress_size
+              print("| Group | Compressed bytes |")
+              print("| --- | ---: |")
+              for name, size in sorted(groups.items(), key=lambda pair: -pair[1]):
+                  print(f"| {name} | {size:,} |")
+              print("\n### Largest files")
+              print("| File | Compressed bytes |")
+              print("| --- | ---: |")
+              for item in sorted(archive.infolist(), key=lambda item: -item.compress_size)[:20]:
+                  print(f"| {item.filename} | {item.compress_size:,} |")
+          PY
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/party-game.jks"
