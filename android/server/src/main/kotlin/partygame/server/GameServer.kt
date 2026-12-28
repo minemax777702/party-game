@@ -126,7 +126,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     asset("index.html", "text/html; charset=utf-8")
                 session.method == Method.GET && assetPattern.matches(session.uri) ->
                     asset(session.uri.removePrefix("/"), if (session.uri.endsWith(".js")) "application/javascript; charset=utf-8" else "text/css; charset=utf-8")
-                session.method == Method.GET && session.uri == "/music/lobby.wav" ->
+                session.method == Method.GET && session.uri == "/music/lobby.mp3" ->
                     audioAsset(session.uri.removePrefix("/"))
                 session.method == Method.GET && session.uri == "/qr" -> qr()
                 session.method == Method.GET && session.uri == "/api/clock" ->
@@ -312,7 +312,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
     }
 
-    private fun audioAsset(path: String): Response = asset(path, "audio/wav")
+    private fun audioAsset(path: String): Response = asset(path, "audio/mpeg")
 
     private val qrBytes: ByteArray by lazy {
         val matrix = RoomInvitation.matrix(address, roomCode)
