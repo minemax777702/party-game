@@ -27,3 +27,10 @@ const settings = Object.freeze({
 export function gameSettings(mode) {
   return settings[mode] || null
 }
+
+
+import QuizPersonalResult from './quiz/PersonalResult.vue'
+const personalResults = Object.freeze({ QUIZ: QuizPersonalResult })
+export function gamePersonalResult(mode) {
+  return personalResults[mode] || null
+}

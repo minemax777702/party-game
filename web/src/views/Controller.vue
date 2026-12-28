@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { gameBoard, gameSettings } from '../games/registry.js'
+import { gameBoard, gameSettings, gamePersonalResult } from '../games/registry.js'
 import Players from '../components/Players.vue'
 import RoomInfo from '../components/RoomInfo.vue'
 import Countdown from '../components/Countdown.vue'
@@ -10,7 +10,7 @@ import Icon from '../components/Icon.vue'
 import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
 import { rank, invitationCode } from '../state.js'
-import { games, gameInfo, gameTitle } from '../games.js'
+import { games, gameInfo, gameTitle, gameUi } from '../games.js'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean})
 const emit=defineEmits(['command'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
@@ -21,16 +21,16 @@ const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.
 const selectedGame=computed(()=>gameInfo(props.state.mode))
 const selectedSettings=computed(()=>gameSettings(selectedGame.value.id))
 const partyActive=computed(()=>!!props.state.party)
-const canManageRound=computed(()=>!partyActive.value||(!['REACTION'].includes(props.state.mode)&&['WORDS','WORD_REVIEW','FLEET_SETUP','FLEET_FIRE'].includes(props.state.party.stage)))
-const canSkipRound=computed(()=>!partyActive.value||['WORDS'].includes(props.state.party.stage))
+const selectedUi=computed(()=>gameUi(props.state.mode))
+const canManageRound=computed(()=>selectedUi.value.pause(props.state))
+const canSkipRound=computed(()=>selectedUi.value.skip(props.state))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
 const gameOpen=computed(()=>props.state.phase==='LOBBY'&&!props.state.locked)
-const difficulty={mixed:'Смешанная',easy:'Лёгкая',medium:'Средняя',hard:'Сложная'}
 function send(action,fields={}) {
   if(action==='join'){try{localStorage.setItem('party-player-name',name.value);localStorage.setItem('party-avatar',String(avatar.value))}catch{}}
   emit('command',action,fields)
 }
-function openDictionary(){location.href='partygame://dictionary'}
+function openNativeAction(){location.href=selectedUi.value.nativeAction.url}
 function open(which){if(which==='music')volume.value=props.state.musicVolume;modal.value=which}
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
@@ -51,7 +51,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
   <template v-else>
     <template v-if="state.phase==='LOBBY'">
       <div class="page-title"><div><span class="eyebrow accent-text">{{selectedGame.title}}</span><h1>Лобби</h1></div><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
-      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div v-if="state.mode==='QUIZ'||!state.mode" class="room-summary"><span><Icon name="star" size="17"/>{{state.settings.rounds}} вопросов</span><span><Icon name="timer" size="17"/>{{state.settings.seconds}} с</span><span>{{difficulty[state.settings.difficulty]}}</span></div><div v-else class="room-summary"><span>{{selectedGame.id==='BATTLESHIP'?'Поле 10 × 10':selectedGame.rounds+' раундов'}} · {{selectedGame.maximum===2?'2 игрока':'от '+selectedGame.minimum+' игроков'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="17"/>{{state.wordSeconds||45}} с</span></div></div>
+      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div class="room-summary"><span v-for="(item,index) in selectedUi.lobby(state,selectedGame)" :key="index"><Icon v-if="item.icon" :name="item.icon" size="17"/>{{item.text}}</span></div></div>
       <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
       <template v-if="me.host">
         <UiButton icon="star" @click="open('games')">Выбрать игру · {{selectedGame.title}}</UiButton>
@@ -60,14 +60,14 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
           <UiButton :icon="state.locked?'lock':'unlock'" :disabled="!ready" @click="send('lock',{locked:!state.locked})">{{state.locked?'Закрыто':'Открыто'}}</UiButton>
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
-          <UiButton v-if="administrator&&selectedGame.id==='WORD_DUEL'" icon="info" @click="openDictionary">Словарь</UiButton>
+          <UiButton v-if="administrator&&selectedUi.nativeAction" :icon="selectedUi.nativeAction.icon" @click="openNativeAction">{{selectedUi.nativeAction.label}}</UiButton>
         </div>
         <div class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div>
       </template>
       <div v-else class="action-footer"><p class="muted text-center">Ожидаем начала игры</p><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
     <template v-else-if="state.phase==='RESULTS'">
-      <component :is="gameBoard(state.mode)" v-if="state.mode==='BATTLESHIP'" :state="state" :me="me" interactive disabled/>
+      <component :is="gameBoard(state.mode)" v-if="selectedUi.resultsBoard" :state="state" :me="me" interactive disabled/>
       <Podium :players="state.players" unit="очков"/>
       <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
       <div v-if="me.host" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
@@ -76,11 +76,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <component :is="gameBoard(state.mode)" v-if="partyActive" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
       <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
       <component :is="gameBoard(state.mode)" v-else :state="state" :interactive="me.participating" :answered="me.answered" :result="me.result" :disabled="!ready" @answer="send('answer',{gameId:state.gameId,round:state.round,option:$event})"/>
-      <section v-if="!partyActive&&state.phase==='REVEAL'&&me.participating" class="panel personal-result">
-        <div class="result-symbol" :class="{negative:!me.result?.correct}"><Icon :name="me.result?.correct?'check':'close'" size="25"/></div>
-        <div class="result-text"><h2>{{me.result?.correct?'Правильный ответ':me.result?'Неверный ответ':'Время вышло'}}</h2><small>{{place}} место · {{me.score}} очков</small></div>
-        <strong class="result-points">+{{me.result?.points||0}}</strong>
-      </section>
+      <component :is="gamePersonalResult(state.mode)" v-if="state.phase==='REVEAL'&&me.participating&&gamePersonalResult(state.mode)" :player="me" :place="place"/>
       <template v-if="me.host">
         <div class="game-controls">
           <UiButton v-if="canManageRound" :icon="state.paused?'play':'pause'" :disabled="!ready" @click="send(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
@@ -111,3 +107,4 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
   <Modal v-if="modal==='kick'" title="Исключить игрока?" @close="modal=''"><p class="muted mb-4">{{kickTarget?.name}} покинет комнату.</p><div class="grid grid-cols-2 gap-3"><UiButton @click="modal=''">Отмена</UiButton><UiButton variant="danger" :disabled="!ready" @click="confirm('kick',{playerId:kickTarget.id})">Исключить</UiButton></div></Modal>
   <Modal v-if="modal==='reset'" title="Завершить игру?" @close="modal=''"><p class="muted mb-4">Текущий результат не будет сохранён.</p><div class="grid grid-cols-2 gap-3"><UiButton @click="modal=''">Отмена</UiButton><UiButton variant="danger" :disabled="!ready" @click="confirm('reset')">Завершить</UiButton></div></Modal>
 </template>
+

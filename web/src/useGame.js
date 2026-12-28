@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { acceptState, mergePresentation, remainingAt } from './state.js'
-import { privateKey } from './games.js'
+import { privateKey, gameUi } from './games.js'
 import { clockSample, bestClockSample, signalVisible } from './clockSync.js'
 
 export const gameClockKey = Symbol('gameClock')
@@ -48,7 +48,7 @@ export function useGame(role) {
   function updateSignal() {
     clearTimeout(signalTimer)
     const snapshot = latest
-    const reaction = snapshot?.mode === 'REACTION' ? snapshot.party : null
+    const reaction = snapshot ? gameUi(snapshot.mode).signal?.(snapshot) : null
     const currentOffset = offsetRoom === snapshot?.roomId ? offset : null
     const now = performance.now()
     const visible = reaction ? signalVisible(reaction.stage,reaction.signalAt,currentOffset,now) : false
@@ -138,8 +138,8 @@ export function useGame(role) {
   async function refreshPrivate() {
     const current = state.value, identity = session.value, scope = privateScope.value
     if (stopped || privateReading || !scope || !identity || role === 'tv' || !current?.party ||
-        !(current.mode==='BATTLESHIP' || ['WORDS','WORD_REVIEW'].includes(current.party.stage) || (current.mode==='WORD_DUEL' && current.party.stage==='REVEAL')) ||
-        (current.mode!=='BATTLESHIP' && !['WORDS','WORD_REVIEW'].includes(current.party.stage) && personal.value?.scope === scope)) return
+        !gameUi(current.mode).privatePolling(current) ||
+        (gameUi(current.mode).privateOnce(current) && personal.value?.scope === scope)) return
     privateReading = true
     try {
       const result = await request('/api/command', { action:'private', ...identity })
@@ -171,7 +171,7 @@ export function useGame(role) {
       if (action === 'leave') save(null)
       if (result.state) apply(result.state)
       if (result.personal) applyPersonal(result.personal)
-      else if (action === 'word') refreshPrivate()
+      else if (gameUi(state.value?.mode).refreshAfterCommand?.(action)) refreshPrivate()
       return result
     } catch (failure) {
       if (!silent && !stopped) error.value = failure.name === 'AbortError' ? 'Нет ответа от сервера' : failure.message
@@ -231,3 +231,4 @@ export function useGame(role) {
   })
   return { state, session, me, online, remaining, error, pending, command, personal, reactionSignal }
 }
+

@@ -7,9 +7,10 @@ import Countdown from '../components/Countdown.vue'
 import Podium from '../components/Podium.vue'
 import Icon from '../components/Icon.vue'
 import { answerOutcome } from '../state.js'
-import { gameInfo } from '../games.js'
+import { gameInfo, gameUi } from '../games.js'
 const props=defineProps({state:Object})
 const selectedGame=computed(()=>gameInfo(props.state.mode))
+const selectedUi=computed(()=>gameUi(props.state.mode))
 const partyActive=computed(()=>!!props.state.party)
 const lobby=computed(()=>props.state.phase==='LOBBY')
 const results=computed(()=>props.state.phase==='RESULTS')
@@ -25,17 +26,18 @@ const missedCount=computed(()=>players.value.filter(p=>answerOutcome(p,props.sta
     <section v-if="lobby" class="panel tv-welcome">
       <div class="tv-welcome-heading"><span class="eyebrow accent-text">{{selectedGame.title}}</span><h1>Пора играть<span class="accent-text">.</span></h1><p>Подключитесь со смартфона и присоединяйтесь к комнате.</p></div>
       <RoomInfo :state="state"/>
-      <div class="tv-game-meta"><span><Icon name="star" size="21"/>{{selectedGame.id==='QUIZ'?state.settings.rounds+' вопросов':selectedGame.id==='BATTLESHIP'?'Поле 10 × 10':selectedGame.rounds+' раундов'}}</span><span v-if="selectedGame.id==='WORD_DUEL'"><Icon name="timer" size="21"/>{{state.wordSeconds||45}} с</span><span><Icon name="users" size="21"/>{{selectedGame.maximum===2?'2 игрока':'От '+selectedGame.minimum+' игроков'}}</span></div>
+      <div class="tv-game-meta"><span v-for="(item,index) in selectedUi.lobby(state,selectedGame).filter(item=>item.icon)" :key="index"><Icon :name="item.icon" size="21"/>{{item.text}}</span></div>
     </section>
-    <component :is="gameBoard(state.mode)" v-else-if="state.mode==='BATTLESHIP'&&partyActive" :state="state"/>
+    <component :is="gameBoard(state.mode)" v-else-if="selectedUi.resultsBoard&&partyActive" :state="state"/>
     <Podium v-else-if="results" :players="players" unit="очков"/>
     <component :is="gameBoard(state.mode)" v-else-if="partyActive" :state="state"/>
     <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
     <component :is="gameBoard(state.mode)" v-else :state="state"/>
     <aside class="panel tv-roster">
       <div class="panel-heading"><h2>{{results?'Результаты':state.phase==='REVEAL'?'Результаты раунда':'Игроки'}}</h2><span class="tag">{{lobby?players.length+' / 8':players.length}}</span></div>
-      <Players :players="players" :phase="partyActive&&(['REVEAL','RESULTS'].includes(state.phase)||state.mode==='BATTLESHIP')?'PARTY_SCORE':state.phase"/>
-      <div class="tv-roster-footer"><Icon :name="results?'trophy':state.phase==='QUESTION'?'check':state.locked?'lock':'users'" size="19"/><span>{{results?'Игра завершена':lobby?(state.locked?'Комната закрыта':connected+' в сети · ожидание старта'):state.phase==='QUESTION'?state.mode==='BATTLESHIP'?(state.party.stage==='FLEET_SETUP'?answered+' / 2 готовы':'Выстрел '+state.round):answered+' из '+players.length+' ответили':state.phase==='COUNTDOWN'?'Следующий раунд':partyActive?'Очки начислены':correctCount+' верно · '+incorrectCount+' неверно · '+missedCount+' без ответа'}}</span></div>
+      <Players :players="players" :phase="selectedUi.rosterPhase(state)"/>
+      <div class="tv-roster-footer"><Icon :name="results?'trophy':state.phase==='QUESTION'?'check':state.locked?'lock':'users'" size="19"/><span>{{results?'Игра завершена':lobby?(state.locked?'Комната закрыта':connected+' в сети · ожидание старта'):state.phase==='QUESTION'?selectedUi.questionStatus(state,answered,players.length):state.phase==='COUNTDOWN'?'Следующий раунд':partyActive?'Очки начислены':correctCount+' верно · '+incorrectCount+' неверно · '+missedCount+' без ответа'}}</span></div>
     </aside>
   </div>
 </template>
+

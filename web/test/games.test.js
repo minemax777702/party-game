@@ -15,3 +15,23 @@ test('private data scoped to room, player, round and phase',()=>{
   assert.notEqual(privateKey({...state,party:{stage:'WORD_REVIEW'}},'a'),key)
   assert.equal(privateKey(state,null),'')
 })
+
+
+test('game policies scope controls and private polling', async () => {
+  const { gameUi } = await import('../src/games.js')
+  const words = {party:{stage:'WORDS'}}
+  const review = {party:{stage:'WORD_REVIEW'}}
+  const reveal = {party:{stage:'REVEAL'}}
+  const setup = {party:{stage:'FLEET_SETUP'}}
+  assert.equal(gameUi('WORD_DUEL').pause(words), true)
+  assert.equal(gameUi('WORD_DUEL').skip(review), false)
+  assert.equal(gameUi('WORD_DUEL').privateOnce(reveal), true)
+  assert.equal(gameUi('WORD_DUEL').refreshAfterCommand('word'), true)
+  assert.equal(gameUi('BATTLESHIP').pause(setup), true)
+  assert.equal(gameUi('BATTLESHIP').skip(setup), false)
+  assert.equal(gameUi('BATTLESHIP').privatePolling(setup), true)
+  assert.equal(gameUi('BATTLESHIP').questionStatus(setup,1,2), '1 / 2 готовы')
+  assert.equal(gameUi('REACTION').pause({party:{stage:'WAIT'}}), false)
+  assert.equal(gameUi('QUIZ').pause({party:null}), true)
+  assert.equal(gameUi('QUIZ').privatePolling({party:null}), false)
+})
