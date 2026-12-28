@@ -54,18 +54,19 @@ jobs:
           PARTY_SIGNING_KEY_PASSWORD: ${{ secrets.PARTY_KEY_PASSWORD }}
         run: |
           export PARTY_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            umask 077
-            export PARTY_SIGNING_FILE="$RUNNER_TEMP/party-game.jks"
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PARTY_SIGNING_FILE"
-            gradle :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :quiz:test :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test --stacktrace
-            cp android/host/build/outputs/apk/release/*.apk party-game.apk
-          else
-            gradle :app:assembleDebug :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :quiz:test :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test --stacktrace
-            cp android/host/build/outputs/apk/debug/*.apk party-game.apk
-            echo "::warning::No persistent signing key configured. APK may require a clean install."
-          fi
-          python3 -c 'import json, hashlib, os; from pathlib import Path; p=Path("party-game.apk"); print(json.dumps({"versionCode":100+int(os.environ["GITHUB_RUN_NUMBER"]),"versionName":"0.8.0","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"signedForUpdates":bool(os.environ.get("KEYSTORE_BASE64"))}))' > update.json
+          for name in KEYSTORE_BASE64 PARTY_SIGNING_PASSWORD PARTY_SIGNING_ALIAS PARTY_SIGNING_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing signing secret for $name; beta APK cannot be published without a persistent signing key."
+              exit 1
+            fi
+          done
+          umask 077
+          export PARTY_SIGNING_FILE="$RUNNER_TEMP/party-game.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PARTY_SIGNING_FILE"
+          gradle :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :quiz:test :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test --stacktrace
+          cp android/host/build/outputs/apk/release/*.apk party-game.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs party-game.apk
+          python3 -c 'import json, hashlib, os; from pathlib import Path; p=Path("party-game.apk"); print(json.dumps({"versionCode":100+int(os.environ["GITHUB_RUN_NUMBER"]),"versionName":"0.8.0","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"signedForUpdates":True}))' > update.json
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/party-game.jks"
