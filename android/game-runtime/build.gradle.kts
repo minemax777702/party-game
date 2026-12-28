@@ -16,6 +16,9 @@ dependencies {
     implementation(project(":server"))
     implementation(project(":quiz"))
     implementation(project(":game-engine"))
+    implementation(project(":reaction"))
+    implementation(project(":word-duel"))
+    implementation(project(":battleship"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

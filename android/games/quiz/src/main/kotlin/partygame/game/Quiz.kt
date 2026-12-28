@@ -197,13 +197,15 @@ class Quiz(private val questions: List<Question>, private val clock: () -> Long,
         if (index + 1 == selected.size) phase = QuizPhase.RESULTS
         else { index++; countdown() }
     }
-    private fun tick() {
-        if (pausedAt != null || clock() < deadline) return
+    fun tick(): Boolean {
+        if (pausedAt != null || clock() < deadline) return false
+        val before = phase
         when (phase) {
             QuizPhase.COUNTDOWN -> { phase = QuizPhase.QUESTION; deadline = clock() + duration }
             QuizPhase.QUESTION -> reveal()
             QuizPhase.REVEAL -> if (settings.automatic) advance()
             else -> Unit
         }
+        return before != phase
     }
 }

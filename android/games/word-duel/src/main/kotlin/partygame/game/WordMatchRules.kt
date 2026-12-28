@@ -1,78 +1,66 @@
 package partygame.game
 
-fun PartyMatchContext.wordList(player: String): List<String> = entries[player]?.split("|")?.filter { it.isNotEmpty() }.orEmpty()
+internal typealias WordContext = PartyMatchContext<WordDuelState, WordDuelSettings>
+internal fun WordContext.submittedWords(player: String): List<String> = state.words[player].orEmpty()
 
-fun PartyMatchContext.submittedWords(player: String): List<String> =
-    (wordList(player) + entries["pending:$player"]?.split("|").orEmpty().filter { it.isNotEmpty() }).distinct()
+internal fun WordContext.reviewStatus(owner: String, word: String): ReviewStatus =
+    state.reviews[owner]?.get(word) ?: if (phase != MatchPhase.PLAYING) ReviewStatus.ACCEPTED else ReviewStatus.PENDING
 
-fun PartyMatchContext.reviewKey(owner: String, word: String) = "review:$owner:$word"
-
-fun PartyMatchContext.reviewStatus(owner: String, word: String): String =
-    votes[reviewKey(owner, word)] ?: if (stage in listOf(PartyStage.REVEAL, PartyStage.RESULTS)) "accepted" else "pending"
-
-fun PartyMatchContext.knownWord(word: String): Boolean =
-    word in DuelContent.words[deck[round - 1]].second || isLearnedWord(word)
-
-fun PartyMatchContext.beginWordReview() {
-    votes.clear()
-    if (players.keys.any { submittedWords(it).isNotEmpty() }) transition(PartyStage.WORD_REVIEW, 60_000)
-    else revealWords()
+internal fun WordContext.beginWordReview() {
+    state.done.clear()
+    if (players.keys.any { submittedWords(it).isNotEmpty() }) {
+        state.stage = WordStage.WORD_REVIEW
+        transition(MatchPhase.PLAYING, 60_000)
+    } else revealWords()
 }
 
-fun PartyMatchContext.reviewComplete(player: String): Boolean = votes[player] == "confirmed"
-
-fun PartyMatchContext.gameConfirmWords(player: String, match: String, currentRound: Int, excluded: List<String>) {
+internal fun WordContext.gameConfirmWords(player: String, match: String, currentRound: Int, excluded: List<String>, rememberWords: (Set<String>) -> Unit) {
     validate(player, match, currentRound)
-    check(stage == PartyStage.WORD_REVIEW && mode == PartyMode.WORD_DUEL)
-    check(!reviewComplete(player)) { "Список уже подтверждён" }
+    check(phase == MatchPhase.PLAYING && state.stage == WordStage.WORD_REVIEW)
+    check(player !in state.confirmed) { "Список уже подтверждён" }
     val owner = players.keys.single { it != player }
     val words = submittedWords(owner)
-    require(excluded.size == excluded.distinct().size && excluded.all { it in words }) {
-        "В списке есть недоступные слова"
-    }
+    require(excluded.size == excluded.distinct().size && excluded.all { it in words }) { "В списке есть недоступные слова" }
     val rejected = excluded.toSet()
-    for (word in words) votes[reviewKey(owner, word)] = if (word in rejected) "rejected" else "accepted"
-    votes[player] = "confirmed"
-    if (players.keys.all(::reviewComplete)) {
+    state.reviews[owner] = words.associateWith { if (it in rejected) ReviewStatus.REJECTED else ReviewStatus.ACCEPTED }
+    state.confirmed.add(player)
+    if (state.confirmed.containsAll(players.keys)) {
         val accepted = players.keys.flatMap { id ->
-            submittedWords(id).filter { reviewStatus(id, it) == "accepted" }
+            submittedWords(id).filter { reviewStatus(id, it) == ReviewStatus.ACCEPTED }
         }.toSet()
         val disputed = players.keys.flatMap { id ->
-            submittedWords(id).filter { reviewStatus(id, it) == "rejected" }
+            submittedWords(id).filter { reviewStatus(id, it) == ReviewStatus.REJECTED }
         }.toSet()
         rememberWords(accepted - disputed)
         revealWords()
     }
 }
 
-fun PartyMatchContext.gameWord(player: String, match: String, currentRound: Int, input: String) {
+internal fun WordContext.gameWord(player: String, match: String, currentRound: Int, input: String) {
     validate(player, match, currentRound)
-    check(stage == PartyStage.WORDS && player !in votes)
+    check(phase == MatchPhase.PLAYING && state.stage == WordStage.WORDS && player !in state.done)
     val text = input.trim().lowercase(java.util.Locale.ROOT).replace('ё','е')
-    val puzzle = DuelContent.words[deck[round - 1]]
+    val puzzle = DuelContent.words[state.deck[round - 1]]
     require(text.length in 3..puzzle.first.length && text.all { it in 'а'..'я' }) { "Введите слово из русских букв, не короче трёх символов" }
     require(text !in submittedWords(player)) { "Вы уже ввели это слово" }
-    val available = puzzle.first.lowercase(java.util.Locale.ROOT).replace('ё', 'е').groupingBy { it }.eachCount()
+    val available = puzzle.first.lowercase(java.util.Locale.ROOT).replace('ё','е').groupingBy { it }.eachCount()
     require(text.groupingBy { it }.eachCount().all { (letter, count) -> count <= (available[letter] ?: 0) }) { "В исходном слове недостаточно таких букв" }
     require(submittedWords(player).size < 100) { "Лимит слов за раунд — 100" }
-    entries[player] = (submittedWords(player) + text).joinToString("|")
-    entries.remove("pending:$player")
+    state.words[player] = submittedWords(player) + text
 }
 
-fun PartyMatchContext.gameDoneWords(player: String, match: String, currentRound: Int) {
+internal fun WordContext.gameDoneWords(player: String, match: String, currentRound: Int) {
     validate(player, match, currentRound)
-    check(stage == PartyStage.WORDS && player !in votes)
-    votes[player] = "done"
-    if (votes.size == players.size) beginWordReview()
+    check(phase == MatchPhase.PLAYING && state.stage == WordStage.WORDS && player !in state.done)
+    state.done.add(player)
+    if (state.done.containsAll(players.keys)) beginWordReview()
 }
 
-fun PartyMatchContext.revealWords() {
+internal fun WordContext.revealWords() {
     for (id in players.keys) {
-        val words = submittedWords(id).filter { reviewStatus(id, it) != "rejected" }
+        val words = submittedWords(id).filter { reviewStatus(id, it) != ReviewStatus.REJECTED }
         award(id, words.sumOf { it.length * 10 }, "Слов: ${words.size}")
     }
-    choices = players.keys.map { id -> PartyChoice(id, "Слов: ${submittedWords(id).count { reviewStatus(id, it) != "rejected" }}", id) }
     summary = "10 очков за каждую букву принятого слова"
-    transition(PartyStage.REVEAL)
+    transition(MatchPhase.REVEAL)
 }
-

@@ -1,18 +1,18 @@
 package partygame.game
 
-fun PartyMatchContext.gameTap(player: String, match: String, currentRound: Int) {
+internal fun PartyMatchContext<ReactionState, EmptyPartyGameSettings>.gameTap(player: String, match: String, currentRound: Int) {
     validate(player, match, currentRound)
-    check(mode == PartyMode.REACTION && stage in listOf(PartyStage.WAIT, PartyStage.SIGNAL))
-    check(player !in taps) { "Нажатие уже принято" }
-    taps[player] = if (stage == PartyStage.WAIT) -1 else (ReactionRules.signalMillis - (deadline - clock())).coerceIn(0, ReactionRules.signalMillis)
-    if (stage == PartyStage.SIGNAL && taps.size == players.size) revealReaction()
+    check(phase == MatchPhase.PLAYING)
+    check(player !in state.taps) { "Нажатие уже принято" }
+    state.taps[player] = if (state.stage == ReactionStage.WAIT) -1 else
+        (ReactionRules.signalMillis - (deadline - clock())).coerceIn(0, ReactionRules.signalMillis)
+    if (state.stage == ReactionStage.SIGNAL && state.taps.size == players.size) revealReaction()
 }
 
-fun PartyMatchContext.revealReaction() {
-    ReactionRules.results(players.keys, taps).forEach { (id, result) ->
+internal fun PartyMatchContext<ReactionState, EmptyPartyGameSettings>.revealReaction() {
+    ReactionRules.results(players.keys, state.taps).forEach { (id, result) ->
         award(id, result.points, result.message)
     }
-    summary = ReactionRules.summary(players, taps)
-    transition(PartyStage.REVEAL)
+    summary = ReactionRules.summary(players, state.taps)
+    transition(MatchPhase.REVEAL)
 }
-

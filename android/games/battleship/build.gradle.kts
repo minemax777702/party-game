@@ -5,6 +5,6 @@ plugins {
 kotlin { jvmToolchain(17) }
 dependencies {
     api(project(":game-contract"))
-    testImplementation(project(":game-engine"))
+    implementation(project(":game-engine"))
     testImplementation("junit:junit:4.13.2")
 }

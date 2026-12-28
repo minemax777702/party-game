@@ -9,20 +9,20 @@ class DuelMatchTest {
     private val players = linkedMapOf("a" to "Анна", "b" to "Борис")
 
     @Test fun wordsRejectUnknownAndDuplicate() {
-        val game = PartyMatch({ 0L }, Random(4))
-        game.configure(PartyMode.WORD_DUEL, WordDuelSettings(120))
-        game.start(PartyMode.WORD_DUEL, players)
+        val game = PartyMatch(WordDuelLifecycle(), { 0L }, Random(4))
+        game.configure(WordDuelSettings(120))
+        game.start(players)
         assertEquals(120000L, game.view()!!.remaining)
-        assertTrue(game.view()!!.letters!!.length >= 10)
+        assertTrue((game.view()!!.publicState.data["letters"] as String).length >= 10)
         val id = game.view()!!.gameId
-        val puzzle = DuelContent.words.single { it.first == game.view()!!.letters }
+        val puzzle = DuelContent.words.single { it.first == game.view()!!.publicState.data["letters"] }
         val word = puzzle.second.first()
         game.execute("a", id, 1, SubmitWord(word))
         assertTrue(runCatching { game.execute("a", id, 1, SubmitWord(word)) }.isFailure)
         assertTrue(runCatching { game.execute("b", id, 1, SubmitWord("абракадабра")) }.isFailure)
-        assertTrue(game.view()!!.choices.isEmpty())
-        assertEquals(listOf(word), game.privateView("a")!!.words)
-        assertTrue(game.privateView("b")!!.words.isEmpty())
+        assertTrue((game.view()!!.publicState.data["choices"] as List<*>).isEmpty())
+        assertEquals(listOf(word), game.privateView("a")!!["words"])
+        assertTrue((game.privateView("b")!!["words"] as List<*>).isEmpty())
         game.execute("a", id, 1, FinishWords)
         game.execute("b", id, 1, FinishWords)
         game.execute("a", id, 1, ConfirmWords(emptyList()))
@@ -32,10 +32,10 @@ class DuelMatchTest {
 
     @Test fun opponentsConfirmListsAndLearnOnlyAgreedWords() {
         val learned = mutableSetOf<String>()
-        val game = PartyMatch({ 0L }, Random(4), { it in learned }, { learned.addAll(it) })
-        game.start(PartyMode.WORD_DUEL, players)
+        val game = PartyMatch(WordDuelLifecycle({ it in learned }, { learned.addAll(it) }), { 0L }, Random(4))
+        game.start(players)
         val view = game.view()!!
-        val puzzle = DuelContent.words.single { it.first == view.letters }
+        val puzzle = DuelContent.words.single { it.first == view.publicState.data["letters"] }
         val candidates = puzzle.first.lowercase().replace('ё','е').toList().let { letters ->
             letters.indices.flatMap { a -> letters.indices.filter { it != a }.flatMap { b ->
                 letters.indices.filter { it != a && it != b }.map { c -> "${letters[a]}${letters[b]}${letters[c]}" }
@@ -45,57 +45,57 @@ class DuelMatchTest {
         val second = candidates[1]
         game.execute("a", view.gameId, 1, SubmitWord(first))
         game.execute("a", view.gameId, 1, SubmitWord(second))
-        assertEquals(listOf(first, second), game.privateView("a")!!.words)
-        assertTrue(game.privateView("b")!!.reviewWords.isEmpty())
+        assertEquals(listOf(first, second), game.privateView("a")!!["words"])
+        assertTrue((game.privateView("b")!!["reviewWords"] as List<*>).isEmpty())
         game.execute("a", view.gameId, 1, FinishWords)
         game.execute("b", view.gameId, 1, FinishWords)
-        assertEquals(PartyStage.WORD_REVIEW, game.view()!!.stage)
+        assertEquals("WORD_REVIEW", game.view()!!.publicState.stage)
         assertTrue(runCatching { game.execute("a", view.gameId, 1, ConfirmWords(listOf(first))) }.isFailure)
         game.execute("a", view.gameId, 1, ConfirmWords(emptyList()))
         assertTrue(learned.isEmpty())
         assertTrue(runCatching { game.execute("a", view.gameId, 1, ConfirmWords(emptyList())) }.isFailure)
         game.execute("b", view.gameId, 1, ConfirmWords(listOf(second)))
-        assertEquals(PartyStage.REVEAL, game.view()!!.stage)
+        assertEquals("REVEAL", game.view()!!.publicState.stage)
         assertEquals(30, game.view()!!.scores["a"])
-        assertEquals(listOf(first), game.privateView("a")!!.words)
+        assertEquals(listOf(first), game.privateView("a")!!["words"])
         assertEquals(setOf(first), learned)
     }
 
     @Test fun reviewTimeoutDoesNotLearnUnconfirmedWords() {
         var now = 0L
         val learned = mutableSetOf<String>()
-        val game = PartyMatch({ now }, Random(4), { it in learned }, { learned.addAll(it) })
-        game.start(PartyMode.WORD_DUEL, players)
+        val game = PartyMatch(WordDuelLifecycle({ it in learned }, { learned.addAll(it) }), { now }, Random(4))
+        game.start(players)
         val view = game.view()!!
-        val word = DuelContent.words.single { it.first == view.letters }.second.first()
+        val word = DuelContent.words.single { it.first == view.publicState.data["letters"] }.second.first()
         game.execute("a", view.gameId, 1, SubmitWord(word))
         game.execute("a", view.gameId, 1, FinishWords)
         game.execute("b", view.gameId, 1, FinishWords)
         now += 60_001
         game.tick()
-        assertEquals(PartyStage.REVEAL, game.view()!!.stage)
+        assertEquals("REVEAL", game.view()!!.publicState.stage)
         assertTrue(learned.isEmpty())
         assertEquals(word.length * 10, game.view()!!.scores["a"])
     }
 
     @Test fun duelsRejectMoreThanTwoPlayers() {
-        for (mode in listOf(PartyMode.WORD_DUEL)) {
-            assertTrue(runCatching { PartyMatch({ 0L }).start(mode, players + ("c" to "Саша")) }.isFailure)
+        run {
+            assertTrue(runCatching { PartyMatch(WordDuelLifecycle(), { 0L }).start(players + ("c" to "Саша")) }.isFailure)
         }
     }
 
     @Test fun timedDuelsComplete() {
-        for (mode in listOf(PartyMode.WORD_DUEL)) {
+        run {
             var now = 0L
-            val game = PartyMatch({ now }, Random(8))
-            game.start(mode, players)
-            repeat(mode.rounds) {
+            val game = PartyMatch(WordDuelLifecycle(), { now }, Random(8))
+            game.start(players)
+            repeat(requireNotNull(game.descriptor.rounds)) {
                 now += 100_000
                 game.tick()
-                assertEquals(PartyStage.REVEAL, game.view()!!.stage)
+                assertEquals("REVEAL", game.view()!!.publicState.stage)
                 game.next()
             }
-            assertEquals(PartyStage.RESULTS, game.view()!!.stage)
+            assertEquals("RESULTS", game.view()!!.publicState.stage)
         }
     }
 }
