@@ -65,7 +65,6 @@ val buildWeb by tasks.registering(Exec::class) {
             include("tailwind.config.*")
             include("postcss.config.*")
             include("index.html")
-            exclude("public/music/**")
         }
     ).withPathSensitivity(PathSensitivity.RELATIVE)
 
