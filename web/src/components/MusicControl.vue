@@ -47,6 +47,7 @@ function playGameCues(cues) {
 }
 watch(()=>props.gameState,(current,previous)=>{
   if(current?.gameId!==previous?.gameId||current?.roomId!==previous?.roomId||current?.phase==='LOBBY')stopGameEffects()
+  if(current?.mode!==previous?.mode||current?.roomId!==previous?.roomId)effectBuffers.clear()
   playGameCues(audioProfile.value.cues(previous,current))
 })
 watch([enabled,volume,()=>props.remoteVolume,()=>props.remoteEnabled],()=>{
@@ -83,6 +84,7 @@ function effect(notes) {
     gain.gain.linearRampToValueAtTime(.08 * volume.value * (props.remoteVolume ?? 100) / 100,at+.015)
     gain.gain.exponentialRampToValueAtTime(.0001,at+.15)
     tone.connect(gain); gain.connect(effectsContext.destination)
+    tone.onended = () => { tone.disconnect(); gain.disconnect() }
     tone.start(at); tone.stop(at+.16)
   })
 }
@@ -131,7 +133,7 @@ onMounted(() => {
   audio.addEventListener('error', () => { playing.value = false; if (enabled.value) blocked.value = true })
   if (enabled.value) play()
 })
-onUnmounted(() => { window.removeEventListener('pointerdown',unlockOnGesture);window.removeEventListener('keydown',unlockOnGesture);stopGameEffects();effectBuffers.clear();effectsContext?.close(); ++attempt; if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null } })
+onUnmounted(() => { window.removeEventListener('pointerdown',unlockOnGesture);window.removeEventListener('keydown',unlockOnGesture);stopGameEffects();effectBuffers.clear();effectsContext?.close().catch(()=>{});effectsContext=null;effectGain=null; ++attempt; if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null } })
 </script>
 <template>
   <div class="music-control">
