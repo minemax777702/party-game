@@ -67,7 +67,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private var lastSave = 0L
     private var persistenceEnabled = true
     val hostSession = lobby.hostSession
-    private val push = object : WebSocketServer(InetSocketAddress(address, 8081)) {
+    private val push = object : WebSocketServer(InetSocketAddress(address, 8081), 2) {
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
             val origin = handshake.getFieldValue("Origin")
             if (origin != "http://$address:8080") connection.close(1008, "Invalid origin")
@@ -272,10 +272,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private fun broadcastState(snapshot: JSONObject) {
         val connections = push.connections
         if (connections.isEmpty()) return
-        val message = snapshot.toString()
+        var message: String? = null
         for (connection in connections) {
             if (!connection.isOpen || connection.hasBufferedData()) continue
-            runCatching { connection.send(message) }
+            val payload = message ?: snapshot.toString().also { message = it }
+            runCatching { connection.send(payload) }
         }
     }
 
