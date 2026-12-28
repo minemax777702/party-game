@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit
 
 class GameServer(private val assets: AssetManager, val address: String, administratorName: String, private val historyFile: File, private val checkpointFile: File, restore: Boolean = false, gameFactory: GameHostFactory) : NanoHTTPD(address, 8080) {
     private val lock = Any()
+    private val assetPattern = Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")
+    private val pagePaths = setOf("/", "/tv", "/play", "/host")
     private val roomId = UUID.randomUUID().toString()
     private var sequence = 0L
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
@@ -101,11 +103,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     override fun serve(session: IHTTPSession): Response {
         return try {
             when {
-                session.method == Method.GET && session.uri in listOf("/", "/tv", "/play", "/host") ->
+                session.method == Method.GET && session.uri in pagePaths ->
                     asset("index.html", "text/html; charset=utf-8")
-                session.method == Method.GET && session.uri.matches(Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")) ->
+                session.method == Method.GET && assetPattern.matches(session.uri) ->
                     asset(session.uri.removePrefix("/"), if (session.uri.endsWith(".js")) "application/javascript; charset=utf-8" else "text/css; charset=utf-8")
-                session.method == Method.GET && session.uri in listOf("/music/lobby.wav") ->
+                session.method == Method.GET && session.uri == "/music/lobby.wav" ->
                     audioAsset(session.uri.removePrefix("/"))
                 session.method == Method.GET && session.uri == "/qr" -> qr()
                 session.method == Method.GET && session.uri == "/api/clock" ->
@@ -267,25 +269,38 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     private fun asset(path: String, mime: String): Response {
-        val bytes = assets.open(path).use { it.readBytes() }
-        return newFixedLengthResponse(Response.Status.OK, mime, ByteArrayInputStream(bytes), bytes.size.toLong())
+        val stream = assets.open(path, AssetManager.ACCESS_STREAMING)
+        val response = try {
+            val length = assets.openFd(path).use { it.length }
+            if (length >= 0) newFixedLengthResponse(Response.Status.OK, mime, stream, length)
+            else newChunkedResponse(Response.Status.OK, mime, stream)
+        } catch (_: java.io.IOException) {
+            newChunkedResponse(Response.Status.OK, mime, stream)
+        }
+        return response.apply {
+            addHeader("Cache-Control", if (path == "index.html") "no-cache" else if (path.startsWith("assets/")) "public, max-age=31536000, immutable" else "public, max-age=3600")
+            addHeader("X-Content-Type-Options", "nosniff")
+        }
     }
 
-    private fun audioAsset(path: String): Response {
-        val bytes = assets.open(path).use { it.readBytes() }
-        return newFixedLengthResponse(Response.Status.OK, "audio/wav", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
-            addHeader("Cache-Control", "public, max-age=3600")
+    private fun audioAsset(path: String): Response = asset(path, "audio/wav")
+
+    private val qrBytes: ByteArray by lazy {
+        val matrix = RoomInvitation.matrix(address, roomCode)
+        val pixels = IntArray(matrix.width * matrix.height) { index -> if (matrix[index % matrix.width, index / matrix.width]) 0xff000000.toInt() else 0xffffffff.toInt() }
+        val bitmap = Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+        try {
+            ByteArrayOutputStream().use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                stream.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
     private fun qr(): Response {
-        val matrix = RoomInvitation.matrix(address, roomCode)
-        val pixels = IntArray(matrix.width * matrix.height) { index -> if (matrix[index % matrix.width, index / matrix.width]) 0xff000000.toInt() else 0xffffffff.toInt() }
-        val bitmap = Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
-        val stream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        bitmap.recycle()
-        val bytes = stream.toByteArray()
+        val bytes = qrBytes
         return newFixedLengthResponse(Response.Status.OK, "image/png", ByteArrayInputStream(bytes), bytes.size.toLong()).apply {
             addHeader("Cache-Control", "no-store")
         }
