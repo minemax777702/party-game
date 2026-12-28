@@ -47,7 +47,9 @@ jobs:
       - name: Set build version
         run: echo "PARTY_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Build web assets once
-        run: gradle :app:buildWeb --stacktrace
+        run: |
+          gradle :app:buildWeb --stacktrace
+          test -s web/dist/index.html
       - name: Cache Chromium
         uses: actions/cache@v4
         with:
@@ -83,7 +85,7 @@ jobs:
           umask 077
           export PARTY_SIGNING_FILE="$RUNNER_TEMP/party-game.jks"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PARTY_SIGNING_FILE"
-          gradle :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :game-contract:test :game-engine:test --stacktrace
+          gradle -PprebuiltWeb=true :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :game-contract:test :game-engine:test --stacktrace
           cp android/host/build/outputs/apk/release/*.apk party-game.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs party-game.apk
           python3 -c 'import json, hashlib, os; from pathlib import Path; p=Path("party-game.apk"); print(json.dumps({"versionCode":100+int(os.environ["GITHUB_RUN_NUMBER"]),"versionName":"0.8.0","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size,"signedForUpdates":True}))' > update.json
