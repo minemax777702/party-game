@@ -8,8 +8,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.text.InputType
-import android.widget.EditText
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -21,8 +19,11 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 internal class UpdateManager(private val activity: Activity, private val canInstall: () -> Boolean) {
-    private data class Release(val versionCode: Long, val versionName: String, val sha256: String, val size: Long, val assetId: Long)
-    private val credentials = UpdateCredentials(activity)
+    private data class Release(val versionCode: Long, val versionName: String, val sha256: String, val size: Long, val apkUrl: String)
+    init {
+        runCatching { activity.getSharedPreferences("update_credentials", 0).edit().clear().apply() }
+        runCatching { java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("party-game-update-token") } }
+    }
     private val executor = Executors.newSingleThreadExecutor()
     private val directory = File(activity.cacheDir, "updates")
     private val api = "https://api.github.com/repos/minemax777702/party-game"
@@ -32,36 +33,20 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private var pendingApk: File? = null
 
     fun checkAutomatically() {
-        val token = credentials.read()
-        if (token.isNotBlank()) check(token, false)
+        check(false)
     }
 
     fun checkManually() {
         if (busy || !canInstall()) return
         pendingApk?.takeIf { it.isFile }?.let { install(it); return }
-        val input = EditText(activity).apply {
-            hint = "Токен GitHub (необязательно)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-            setText(credentials.read())
-        }
-        AlertDialog.Builder(activity).setTitle("Обновления")
-            .setMessage("Для приватного репозитория нужен токен GitHub только с правом Contents: Read. Он хранится зашифрованным на устройстве. Без токена можно открыть страницу загрузки в браузере.")
-            .setView(input)
-            .setPositiveButton("Проверить") { _, _ ->
-                val token = input.text.toString().trim()
-                try { credentials.save(token); check(token, true) }
-                catch (_: Exception) { check(token, true) }
-            }
-            .setNeutralButton("GitHub") { _, _ -> activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(browser))) }
-            .setNegativeButton("Отмена", null).show()
+        check(true)
     }
 
-    private fun check(token: String, manual: Boolean) {
+    private fun check(manual: Boolean) {
         if (busy || closed) return
         busy = true
         executor.execute {
-            val result = runCatching { latest(token) }
+            val result = runCatching { latest() }
             ui {
                 busy = false
                 result.fold(onSuccess = { release ->
@@ -70,7 +55,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                     } else if (canInstall()) {
                         AlertDialog.Builder(activity).setTitle("Доступна версия ${release.versionName}")
                             .setMessage("Размер: ${(release.size + 1048575) / 1048576} МБ. Установка выполняется через системный установщик Android.")
-                            .setPositiveButton("Скачать") { _, _ -> download(release, token) }
+                            .setPositiveButton("Скачать") { _, _ -> download(release) }
                             .setNegativeButton("Позже", null).show()
                     }
                 }, onFailure = {
@@ -80,26 +65,27 @@ internal class UpdateManager(private val activity: Activity, private val canInst
         }
     }
 
-    private fun latest(token: String): Release {
-        val releases = JSONArray(read("$api/releases?per_page=30", token, "application/vnd.github+json", 2_000_000))
+    private fun latest(): Release {
+        val releases = JSONArray(read("$api/releases?per_page=30", "application/vnd.github+json", 2_000_000))
         var newest: Release? = null
         for (index in 0 until releases.length()) {
             val item = releases.getJSONObject(index)
             if (item.optBoolean("draft") || !item.optString("tag_name").startsWith("beta-")) continue
             val assets = item.getJSONArray("assets")
-            var metadataId = 0L
-            var apkId = 0L
+            var metadataUrl = ""
+            var apkUrl = ""
             for (position in 0 until assets.length()) {
                 val asset = assets.getJSONObject(position)
                 when (asset.getString("name")) {
-                    "update.json" -> metadataId = asset.getLong("id")
-                    "party-game.apk" -> apkId = asset.getLong("id")
+                    "update.json" -> metadataUrl = asset.getString("browser_download_url")
+                    "party-game.apk" -> apkUrl = asset.getString("browser_download_url")
                 }
             }
-            if (metadataId == 0L || apkId == 0L) continue
-            val metadata = JSONObject(read("$api/releases/assets/$metadataId", token, "application/octet-stream", 16384))
+            if (metadataUrl.isBlank() || apkUrl.isBlank()) continue
+            require(metadataUrl.startsWith("$browser/download/") && apkUrl.startsWith("$browser/download/"))
+            val metadata = JSONObject(read(metadataUrl, "application/octet-stream", 16384))
             val release = Release(metadata.getLong("versionCode"), metadata.getString("versionName"),
-                metadata.getString("sha256"), metadata.getLong("size"), apkId)
+                metadata.getString("sha256"), metadata.getLong("size"), apkUrl)
             require(release.sha256.matches(Regex("[a-f0-9]{64}")) && release.size in 1..100_000_000)
             if (newest == null || release.versionCode > newest.versionCode) newest = release
             // Releases are published in descending run order by a serialized workflow.
@@ -108,7 +94,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
         return newest ?: error("No update")
     }
 
-    private fun download(release: Release, token: String) {
+    private fun download(release: Release) {
         if (busy || !canInstall()) return
         busy = true
         message("Загрузка обновления")
@@ -120,7 +106,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                 temporary.delete()
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L
-                val connection = connect("$api/releases/assets/${release.assetId}", token, "application/octet-stream")
+                val connection = connect(release.apkUrl, "application/octet-stream")
                 try {
                     connection.inputStream.use { input ->
                         temporary.outputStream().use { output ->
@@ -180,8 +166,8 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
-    private fun read(url: String, token: String, accept: String, limit: Int): String {
-        val connection = connect(url, token, accept)
+    private fun read(url: String, accept: String, limit: Int): String {
+        val connection = connect(url, accept)
         try {
             return connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
@@ -197,7 +183,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
         } finally { connection.disconnect() }
     }
 
-    private fun connect(address: String, token: String, accept: String): HttpURLConnection {
+    private fun connect(address: String, accept: String): HttpURLConnection {
         var url = URL(address)
         repeat(5) {
             require(url.protocol == "https")
@@ -207,7 +193,6 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             connection.readTimeout = 20000
             connection.setRequestProperty("Accept", accept)
             connection.setRequestProperty("User-Agent", "PartyGame-Android")
-            if (url.host == "api.github.com" && token.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $token")
             val status = connection.responseCode
             if (status in 200..299) return connection
             val location = connection.getHeaderField("Location")
