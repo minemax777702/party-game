@@ -4,8 +4,8 @@ import { mergePresentation, remainingAt, acceptState } from '../src/state.js'
 
 const snapshot = {
   type: 'state', roomId: 'room', gameId: 'game', sequence: 1, remaining: 20000,
-  phase: 'QUESTION', round: 1, paused: false, players: [{id:'a',answered:false}],
-  settings: {seconds:20}, options:['А','Б','В','Г'], history:[]
+  phase: 'LOBBY', round: 0, paused: false, players: [{id:'a',connected:false}],
+  games: [], history:[]
 }
 
 test('heartbeats do not replace the presentation or its lists', () => {
@@ -20,11 +20,11 @@ test('heartbeats do not replace the presentation or its lists', () => {
 
 test('changing one participant preserves unrelated presentation data', () => {
   const view=mergePresentation(null,snapshot)
-  const next=mergePresentation(view,{...snapshot,sequence:2,players:[{id:'a',answered:true}]})
+  const next=mergePresentation(view,{...snapshot,sequence:2,players:[{id:'a',connected:true}]})
   assert.notEqual(next,view)
   assert.notEqual(next.players,view.players)
-  assert.equal(next.options,view.options)
-  assert.equal(next.settings,view.settings)
+  assert.equal(next.games,view.games)
+  assert.equal(next.history,view.history)
 })
 
 test('local clock is monotonic, stops at zero, and respects pause', () => {

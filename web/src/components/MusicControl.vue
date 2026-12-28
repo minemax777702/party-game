@@ -53,7 +53,7 @@ watch([enabled,volume,()=>props.remoteVolume,()=>props.remoteEnabled],()=>{
   effectVolume()
   if(!enabled.value||!props.remoteEnabled)stopGameEffects()
 })
-const track = computed(() => props.phase === 'QUESTION' ? 'question' : props.phase === 'RESULTS' ? 'results' : 'lobby')
+const track = computed(() => 'lobby')
 function remember() {
   try { localStorage.setItem('party-tv-music', JSON.stringify({ enabled: enabled.value, volume: volume.value })) } catch {}
 }

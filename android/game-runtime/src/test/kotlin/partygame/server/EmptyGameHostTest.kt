@@ -1,0 +1,28 @@
+package partygame.server
+
+import org.junit.Assert.*
+import org.junit.Test
+import partygame.lobby.Lobby
+import java.io.File
+
+class EmptyGameHostTest {
+    @Test fun emptyRegistrySupportsLobbyAndCheckpoint() {
+        val lobby = Lobby("Host")
+        lobby.join("Guest")
+        val host = PartyGameHostFactory.create(File("."), null)
+        host.use {
+            assertTrue(it.games.isEmpty())
+            assertEquals("", it.defaultMode)
+            val state = it.state(lobby.snapshot().players)
+            assertEquals("LOBBY", state.getString("phase"))
+            assertEquals("", state.getString("gameId"))
+            assertEquals(2, state.getJSONArray("players").length())
+            assertNull(it.privateState(lobby.hostSession.playerId))
+            val saved = it.checkpoint()
+            PartyGameHostFactory.create(File("."), saved).use { restored ->
+                assertTrue(restored.games.isEmpty())
+                assertEquals("LOBBY", restored.state(lobby.snapshot().players).getString("phase"))
+            }
+        }
+    }
+}

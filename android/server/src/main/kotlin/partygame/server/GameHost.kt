@@ -27,5 +27,4 @@ interface GameHost : AutoCloseable {
 
 interface GameHostFactory {
     fun create(directory: File, saved: Serializable?): GameHost
-    fun migrate(saved: Any): RoomRecord?
 }

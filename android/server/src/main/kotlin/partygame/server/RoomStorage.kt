@@ -8,8 +8,8 @@ import java.io.ObjectOutputStream
 import java.io.Serializable
 
 internal object RoomStorage {
-    fun read(file: File): Any? = runCatching {
-        ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() }
+    fun read(file: File): RoomRecord? = runCatching {
+        ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() as? RoomRecord }
     }.getOrNull()
 
     fun write(file: File, checkpoint: Serializable) {

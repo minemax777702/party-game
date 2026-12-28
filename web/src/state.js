@@ -36,8 +36,3 @@ export function invitationCode(search) {
   return /^[0-9]{4}$/.test(code) ? code : ''
 }
 
-export function answerOutcome(player, phase) {
-  if (phase !== 'REVEAL' || !player.participating) return null
-  if (!player.result) return 'missed'
-  return player.result.correct === true ? 'correct' : 'incorrect'
-}

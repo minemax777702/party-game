@@ -99,7 +99,6 @@ img,svg{display:block}
 .admin-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .action-footer{display:flex;flex-direction:column;align-items:center;gap:7px;padding-top:4px}
 .action-footer small{text-align:center}
-.question-meta{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-height:47px}
 .timer-block{width:106px;flex:none;color:var(--accent)}
 .timer-label{display:flex;align-items:center;justify-content:flex-end;gap:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .timer-label strong{font-size:23px;line-height:1;font-weight:800;min-width:30px;text-align:right}
@@ -107,21 +106,12 @@ img,svg{display:block}
 .timer-block.urgent{color:#ffb19a}
 .timer-track{height:4px;border-radius:4px;background:#39404e;overflow:hidden;margin-top:9px}
 .timer-fill{height:100%;background:currentColor;transform-origin:left center;transition:transform .1s linear}
-.question-feedback{display:flex;align-items:center;gap:8px;min-height:39px;padding:8px 10px;border-radius:10px;background:#222835;color:var(--muted);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
-.question-feedback.positive{background:#27352a;color:#d1eac0}
-.question-feedback.waiting{background:#24364e;color:#b8d7ff}
 .countdown-panel{min-height:285px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
 .countdown-dial{width:124px;height:124px;border-radius:50%;border:5px solid #405335;display:grid;place-items:center;color:var(--accent);background:#253020}
 .countdown-dial strong{font-size:68px;font-weight:850;font-variant-numeric:tabular-nums;line-height:1}
 .game-controls{display:flex;align-items:center;gap:7px}
 .game-controls>.ui-button:not(.ui-button--icon){flex:1;width:auto;min-width:0;padding:10px 7px;font-size:12px}
 .game-controls>.ui-button--icon{width:40px;height:48px}
-.personal-result{display:flex;align-items:center;gap:12px}
-.result-symbol{width:45px;height:45px;display:grid;place-items:center;border-radius:13px;background:#34452a;color:var(--accent);flex:none}
-.result-symbol.negative{background:#472e32;color:var(--danger)}
-.result-text{min-width:0;flex:1}
-.result-text h2{font-size:16px}
-.result-points{font-size:24px;color:var(--accent);white-space:nowrap;font-variant-numeric:tabular-nums}
 .podium-panel{display:flex;flex-direction:column;gap:20px}
 .podium-heading{display:flex;align-items:center;gap:12px;color:var(--accent)}
 .podium-heading h1{color:#f4f5f7;margin-top:4px}
@@ -133,11 +123,6 @@ img,svg{display:block}
 .podium-step{display:flex;align-items:center;justify-content:center;flex-direction:column;width:100%;height:66px;background:#3a424e;border:1px solid #525b6a;border-radius:12px 12px 4px 4px;color:#e3e7ed;font-size:24px;font-weight:850}
 .podium-step.rank-1{height:104px;background:#35492b;border-color:#8aad65;color:var(--accent)}
 .podium-step.rank-3{height:49px;background:#443a32;border-color:#665646;color:#e7d3b9}
-.awards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.award{display:flex;gap:8px;align-items:center;background:var(--surface);padding:10px;border-radius:12px;color:var(--accent);min-width:0}
-.award>div{display:flex;flex-direction:column;gap:3px;min-width:0}
-.award strong{font-size:13px;color:#f4f5f7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.award span{color:var(--muted);font-size:12px}
 .empty-state{color:var(--muted);text-align:center;padding:20px 6px;font-size:14px}
 .empty-screen{display:flex;min-height:220px;align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:13px}
 .empty-screen>.app-icon{color:var(--accent)}
@@ -193,12 +178,10 @@ img,svg{display:block}
 .tv-roster .player-points strong{font-size:19px}
 .tv-roster .player-subtitle,.tv-roster .player-points small{font-size:11px;line-height:1.1;margin-top:2px}
 .tv-roster-footer{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;min-height:23px;flex:none}
-.television .question-meta{min-height:0;align-items:flex-start}
 .television .timer-block{width:150px}
 .television .timer-label strong{font-size:34px;min-width:46px}
 .television .timer-label span{font-size:17px}
 .television .timer-track{height:5px}
-.television .question-feedback{font-size:16px;min-height:44px}
 .television .countdown-panel{min-height:0;gap:20px}
 .television .countdown-dial{width:220px;height:220px;border-width:7px}
 .television .countdown-dial strong{font-size:124px}
@@ -215,31 +198,18 @@ img,svg{display:block}
 .television .podium-step{height:124px;font-size:34px}
 .television .podium-step.rank-1{height:182px}
 .television .podium-step.rank-3{height:92px}
-.television .award{padding:15px}
-.television .award strong{font-size:18px}
-.television .award small,.television .award span{font-size:14px}
 .television .empty-screen{flex:1}
 .television .toast{position:absolute;bottom:30px;max-width:540px}
 @media(min-width:650px){body:not(.tv-mode) .modal-backdrop{align-items:center}}
 @media(max-width:350px){.shell{padding-left:12px;padding-right:12px}.panel{padding:14px}.avatar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.game-controls .app-icon{width:16px;height:16px}.game-controls>.ui-button:not(.ui-button--icon){font-size:11px}.brand strong{font-size:19px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 
-/* Round outcomes are visible only after the server reveals the answer. */
-.player.outcome-correct{border-color:#63834b;background:#283a2b}
-.player.outcome-incorrect{border-color:#805157;background:#382c33}
-.player.outcome-missed{border-color:#454c5a}
-.outcome-correct .outcome-label,.outcome-correct .outcome-icon,.outcome-correct .round-points{color:var(--accent)}
-.outcome-incorrect .outcome-label,.outcome-incorrect .outcome-icon{color:var(--danger)}
-.outcome-missed .outcome-label,.outcome-missed .outcome-icon{color:var(--muted)}
-.outcome-icon{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:8px;background:#11131b66}
 .player-points{min-width:42px}
 .end-game-button{color:var(--danger);background:#382c33;border-color:#805157}
 .tv-welcome .qr{padding:10px;border-radius:16px}
 .tv-welcome .qr img{width:280px;height:280px;max-width:none;image-rendering:pixelated}
 .room-scan-hint{display:block;color:var(--accent);margin-top:12px;font-size:13px}
 .tv-welcome .room-scan-hint{font-size:15px}
-.tv-roster .outcome-label{font-size:12px}
-.tv-roster .outcome-icon{width:25px;height:25px}
 .tv-roster .player-points{min-width:54px}
 
 .game-catalog{display:grid;gap:8px}
@@ -256,7 +226,6 @@ img,svg{display:block}
 .party-summary{display:flex;gap:9px;align-items:center;padding:10px;border-radius:12px;background:#303746;overflow-wrap:anywhere;font-size:16px;line-height:1.25}
 .television .party-board{gap:12px}
 .television .party-prompt{font-size:28px;line-height:1.15}
-.television .party-board .question-meta{flex:none}
 .television .party-board .party-wait{font-size:22px}
 .television .party-summary{font-size:16px;flex:none}
 
@@ -268,5 +237,3 @@ img,svg{display:block}
 
 
 
-.question-context{min-width:0;display:flex;flex-direction:column;gap:6px}
-.category{font-size:13px;color:var(--accent);font-weight:650;line-height:1.25}

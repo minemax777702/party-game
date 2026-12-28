@@ -9,8 +9,6 @@ const winners=computed(()=>{
   const top=ranked.value.slice(0,3)
   return [top[1],top[0],top[2]]
 })
-const fastest=computed(()=>ranked.value.filter(p=>p.fastest!=null).sort((a,b)=>a.fastest-b.fastest)[0])
-const streak=computed(()=>[...ranked.value].sort((a,b)=>b.bestStreak-a.bestStreak)[0])
 </script>
 <template>
   <section class="panel podium-panel">
@@ -22,10 +20,6 @@ const streak=computed(()=>[...ranked.value].sort((a,b)=>b.bestStreak-a.bestStrea
           <div class="podium-step" :class="'rank-'+Math.min(3,player.rank)"><Icon v-if="player.rank===1" name="crown" size="25"/><span>{{player.rank}}</span></div>
         </template>
       </div>
-    </div>
-    <div class="awards">
-      <div v-if="fastest" class="award"><Icon name="bolt"/><div><small>Самый быстрый</small><strong>{{fastest.name}}</strong><span>{{(fastest.fastest/1000).toFixed(2)}} с</span></div></div>
-      <div v-if="streak && streak.bestStreak>0" class="award"><Icon name="flame"/><div><small>Лучшая серия</small><strong>{{streak.name}}</strong><span>{{streak.bestStreak}} подряд</span></div></div>
     </div>
   </section>
 </template>

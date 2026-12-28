@@ -33,19 +33,19 @@ class HostService : Service() {
         if (intent?.action == "stop") { closeRoom(); return START_NOT_STICKY }
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel("game", "Локальная игра", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel("game", "Локальная комната", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "game") else Notification.Builder(this)
-        startForeground(1, notification.setContentTitle("Party Game").setContentText("Локальная игра запущена")
+        startForeground(1, notification.setContentTitle("Party Game").setContentText("Комната запущена")
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(open).setOngoing(true).build())
         if (server == null) {
             val address = intent?.getStringExtra("address")
             if (address == null) { stopSelf(); return START_NOT_STICKY }
             failure = null
             try {
-                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history.json"), java.io.File(filesDir, "active-room.bin"), intent.getBooleanExtra("restore", false), PartyGameHostFactory).also { it.launch() }
+                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history-v2.json"), java.io.File(filesDir, "active-room-v2.bin"), intent.getBooleanExtra("restore", false), PartyGameHostFactory).also { it.launch() }
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
                 failure = null
             } catch (error: Exception) {

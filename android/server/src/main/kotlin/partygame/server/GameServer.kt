@@ -27,14 +27,14 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private var sequence = 0L
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val savedRoom = if (restore) {
-        val loaded = RoomStorage.read(checkpointFile) ?: error("Не удалось восстановить комнату")
-        loaded as? RoomRecord ?: gameFactory.migrate(loaded) ?: error("Неизвестный формат комнаты")
+        RoomStorage.read(checkpointFile) ?: error("Не удалось восстановить комнату")
     } else null
     private val lobby = Lobby(administratorName, saved = savedRoom?.lobby)
     private val gameHost = gameFactory.create(checkpointFile.parentFile, savedRoom?.gameState)
     private val registeredGames = gameHost.games
     private val gameCommands = GameCommandRouter(registeredGames)
-    private var selectedMode = savedRoom?.mode ?: gameHost.defaultMode
+    private var selectedMode = savedRoom?.mode?.takeIf { it in registeredGames } ?: gameHost.defaultMode
+    private fun selectedGame() = requireNotNull(registeredGames[selectedMode]) { "Нет доступной игры" }
     private var privateSequence = 0L
     private var lastPublish = 0L
     private var musicEnabled = savedRoom?.musicEnabled ?: true
@@ -75,7 +75,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             saveRoom(true)
             scheduler.scheduleAtFixedRate({ runCatching {
                 synchronized(lock) {
-                    val changed = registeredGames.getValue(selectedMode).tick()
+                    val changed = registeredGames[selectedMode]?.tick() == true
                     if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
                 }
             } }, 0, 50, TimeUnit.MILLISECONDS)
@@ -105,7 +105,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     asset("index.html", "text/html; charset=utf-8")
                 session.method == Method.GET && session.uri.matches(Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")) ->
                     asset(session.uri.removePrefix("/"), if (session.uri.endsWith(".js")) "application/javascript; charset=utf-8" else "text/css; charset=utf-8")
-                session.method == Method.GET && session.uri in listOf("/music/lobby.wav", "/music/question.wav", "/music/results.wav") ->
+                session.method == Method.GET && session.uri in listOf("/music/lobby.wav") ->
                     audioAsset(session.uri.removePrefix("/"))
                 session.method == Method.GET && session.uri == "/qr" -> qr()
                 session.method == Method.GET && session.uri == "/api/clock" ->
@@ -124,7 +124,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         val snapshot = state()
                         if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
                         response.put("state", snapshot)
-                        val privateActions = registeredGames.getValue(selectedMode).privateUpdateActions
+                        val privateActions = registeredGames[selectedMode]?.privateUpdateActions.orEmpty()
                         if (request.optString("action") in privateActions || request.optString("action") == "reconnect" && privateActions.isNotEmpty()) {
                             response.put("personal", privateState(request))
                         }
@@ -188,9 +188,9 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 sessions.remove(target)
                 lastSeen.remove(target)
             }
-            "pause" -> registeredGames.getValue(selectedMode).session.pause()
-            "resume" -> registeredGames.getValue(selectedMode).session.resume()
-            "skip" -> registeredGames.getValue(selectedMode).session.skip()
+            "pause" -> selectedGame().session.pause()
+            "resume" -> selectedGame().session.resume()
+            "skip" -> selectedGame().session.skip()
             "music" -> {
                 musicEnabled = request.getBoolean("enabled")
                 musicVolume = request.getInt("volume").coerceIn(0, 100)
@@ -198,7 +198,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             "start" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
                 val connected = lobby.snapshot().players.filter { it.connected }
-                val game = registeredGames.getValue(selectedMode)
+                val game = selectedGame()
                 require(connected.size in game.descriptor.minimum..game.descriptor.maximum) { "Неподходящее количество игроков" }
                 lobby.start(session)
                 game.start(connected.associate { it.id to it.name })
@@ -206,11 +206,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             in gameCommands.actions -> gameCommands.execute(selectedMode, action, id, request)
             "next" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                registeredGames.getValue(selectedMode).session.next()
+                selectedGame().session.next()
             }
             "reset" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                val game = registeredGames.getValue(selectedMode)
+                val game = selectedGame()
                 check(game.active) { "Игра не запущена" }
                 lobby.finish(session)
                 game.session.reset()

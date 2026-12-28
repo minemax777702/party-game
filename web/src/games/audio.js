@@ -1,4 +1,3 @@
-import { fleetCues, renderFleetEffect } from './battleship/audio.js'
 
 const defaultAudio = Object.freeze({
   cues: () => [],
@@ -7,14 +6,7 @@ const defaultAudio = Object.freeze({
   results: true
 })
 
-const profiles = Object.freeze({
-  BATTLESHIP: Object.freeze({
-    cues: fleetCues,
-    render: renderFleetEffect,
-    countdown: false,
-    results: false
-  })
-})
+const profiles = Object.freeze({})
 
 export function gameAudio(mode) {
   return profiles[mode] || defaultAudio

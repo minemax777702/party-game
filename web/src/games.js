@@ -1,16 +1,6 @@
-import quizUi, { descriptor as quiz } from './games/quiz/ui.js'
-import reactionUi, { descriptor as reaction } from './games/reaction/ui.js'
-import wordDuelUi, { descriptor as wordDuel } from './games/word-duel/ui.js'
-import battleshipUi, { descriptor as battleship } from './games/battleship/ui.js'
-
-export const games = [
-  {...quiz,ui:quizUi},
-  {...reaction,ui:reactionUi},
-  {...wordDuel,ui:wordDuelUi},
-  {...battleship,ui:battleshipUi}
-]
+export const games = Object.freeze([])
 export function gameTitle(mode){return games.find(game=>game.id===mode)?.title||'Неизвестная игра'}
-export function gameInfo(mode) { return games.find(game=>game.id===mode) || games[0] }
+export function gameInfo(mode) { return games.find(game=>game.id===mode) || null }
 export function privateKey(state, playerId) {
   return state?.party && playerId ? [state.roomId,state.gameId,state.round,state.party.stage,playerId].join(':') : ''
 }
@@ -26,5 +16,5 @@ const defaultUi = {
   privateOnce: () => false
 }
 export function gameUi(mode) {
-  return {...defaultUi,...gameInfo(mode).ui}
+  return {...defaultUi,...gameInfo(mode)?.ui}
 }

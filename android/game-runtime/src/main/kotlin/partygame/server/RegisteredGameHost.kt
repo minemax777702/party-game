@@ -19,9 +19,9 @@ internal class RegisteredGameHost(
     override val games = registrations.associateBy { it.descriptor.id }
 
     init {
-        require(games.size == registrations.size && defaultMode in games)
+        require(games.size == registrations.size && (defaultMode in games || games.isEmpty() && defaultMode.isEmpty()))
         if (saved != null) {
-            require(saved.version == 1) { "Неизвестная версия состояния" }
+            require(saved.version == 1 && saved.games.keys == games.keys) { "Неизвестная версия состояния" }
             for ((id, state) in saved.games) games[id]?.restoreState(state)
         }
         require(games.values.count { it.active } <= 1) { "В комнате несколько активных игр" }
@@ -35,7 +35,11 @@ internal class RegisteredGameHost(
 
     override fun state(players: List<Player>): JSONObject {
         val active = activeGame()
-        val presentation = (active ?: games.getValue(defaultMode)).presentation()
+        val presentation = (active ?: games[defaultMode])?.presentation()
+            ?: partygame.game.GamePresentation(mapOf(
+                "phase" to "LOBBY", "gameId" to "", "round" to 0, "total" to 0,
+                "paused" to false, "remaining" to 0, "party" to null
+            ))
         val fields = linkedMapOf<String, Any?>("party" to null)
         games.values.forEach { fields.putAll(it.lobbyFields()) }
         fields.putAll(presentation.fields)

@@ -39,7 +39,6 @@ dependencies {
     implementation(project(":server"))
     implementation(project(":game-runtime"))
     testImplementation(project(":lobby"))
-    testImplementation(project(":quiz"))
     testImplementation(project(":game-engine"))
     implementation("com.google.zxing:core:3.5.3")
 }

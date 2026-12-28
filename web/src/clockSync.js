@@ -6,8 +6,3 @@ export function clockSample(start, end, serverNow) {
 export function bestClockSample(samples) {
   return samples.filter(Boolean).reduce((best,sample)=>!best||sample.rtt<best.rtt?sample:best,null)
 }
-export function signalVisible(stage,signalAt,offset,now) {
-  if(stage!=='WAIT'&&stage!=='SIGNAL')return false
-  if(!Number.isFinite(signalAt)||!Number.isFinite(offset))return stage==='SIGNAL'
-  return now+offset>=signalAt
-}

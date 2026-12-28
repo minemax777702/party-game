@@ -1,8 +1,6 @@
 export const sampleRate = 22050
 export const themes = {
   lobby: { bpm: 100, chords: [[60,64,67,71],[57,60,64,67],[53,57,60,64],[55,59,62,69]], melody: [null, 76, 79, null, 74, 76, 72, null, 72, null, 76, 79, null, 74, 72, null] },
-  question: { bpm: 120, chords: [[57,60,64,67],[53,57,60,64],[60,64,67,71],[55,59,62,65]], melody: [null, 69, null, 72, 76, null, 72, null, null, 67, null, 71, 74, null, 71, null] },
-  results: { bpm: 112, chords: [[60,64,67,72],[55,59,62,67],[57,60,64,69],[53,57,60,65]], melody: [72, 76, 79, null, 74, 76, 79, null, 76, 81, 79, null, 76, 72, 74, null] },
 }
 const tau = 2 * Math.PI
 const frequency = note => 440 * 2 ** ((note - 69) / 12)
