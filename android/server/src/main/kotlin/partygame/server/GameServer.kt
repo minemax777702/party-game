@@ -57,7 +57,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             for (index in 0 until stored.length()) {
                 val entry = stored.optJSONObject(index) ?: continue
                 val mode = entry.optString("mode")
-                if (mode in registeredGames) put(entry)
+                if (mode in registeredGames) {
+                    put(entry)
+                    if (length() > 30) remove(0)
+                }
             }
         }
     }.getOrElse { JSONArray() }
@@ -65,6 +68,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val lastSeen = mutableMapOf<String, Long>()
     val roomCode = savedRoom?.roomCode ?: (1000 + SecureRandom().nextInt(9000)).toString()
     private var lastSave = 0L
+    private var roomDirty = true
     private var persistenceEnabled = true
     val hostSession = lobby.hostSession
     private val push = object : WebSocketServer(InetSocketAddress(address, 8081), 2) {
@@ -98,6 +102,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     synchronized(lock) {
                         val game = registeredGames[selectedMode]
                         val changed = game?.tick() == true
+                        if (game != null) roomDirty = true
                         if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
                         if (game != null) nextDelay = 50L
                     }
@@ -116,9 +121,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
 
     private fun saveRoom(force: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        if (!persistenceEnabled || !force && now - lastSave < 3000) return
+        if (!persistenceEnabled || !force && (!roomDirty || now - lastSave < 3000)) return
         RoomStorage.write(checkpointFile, RoomRecord(roomCode, lobby.checkpoint(), selectedMode, musicEnabled, musicVolume, recordedGame, gameHost.checkpoint()))
         lastSave = now
+        roomDirty = false
     }
 
     fun shutdown() {
@@ -150,6 +156,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     val request = JSONObject(readUtf8Body(session.inputStream, length))
                     val result = synchronized(lock) {
                         if (request.optString("action") == "private") return@synchronized privateState(request)
+                        roomDirty = true
                         val response = command(request)
                         val snapshot = state()
                         if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
@@ -257,6 +264,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             val (id, seen) = iterator.next()
             if (now - seen > 30_000) {
                 sessions[id]?.let { lobby.disconnect(it) }
+                roomDirty = true
                 iterator.remove()
             }
         }
@@ -264,6 +272,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
 
     private fun publish() = synchronized(lock) {
         lastPublish = SystemClock.elapsedRealtime()
+        if (push.connections.isEmpty() && registeredGames[selectedMode] == null) {
+            expireDisconnected()
+            runCatching { saveRoom(false) }
+            return@synchronized
+        }
         val snapshot = state()
         runCatching { saveRoom(false) }
         broadcastState(snapshot)
