@@ -52,6 +52,8 @@ val webDirectory = rootProject.layout.projectDirectory.dir("web")
 
 val prebuiltWeb = providers.gradleProperty("prebuiltWeb").map { it.toBoolean() }.orElse(false)
 
+val hasWebLock = webDirectory.file("package-lock.json").asFile.isFile
+
 val buildWeb by tasks.registering(Exec::class) {
     workingDir(webDirectory.asFile)
     commandLine("npm", "run", "build")
@@ -73,7 +75,7 @@ val buildWeb by tasks.registering(Exec::class) {
     inputs.property("nodeVersion", providers.exec { commandLine("node", "--version") }.standardOutput.asText.map { it.trim() })
     inputs.property("npmVersion", providers.exec { commandLine("npm", "--version") }.standardOutput.asText.map { it.trim() })
     outputs.dir(webDirectory.dir("dist"))
-    outputs.cacheIf { webDirectory.file("package-lock.json").asFile.isFile }
+    outputs.cacheIf { hasWebLock }
 }
 
 tasks.named("preBuild") {
