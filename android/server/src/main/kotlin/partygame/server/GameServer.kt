@@ -34,6 +34,15 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val lobby = Lobby(administratorName, saved = savedRoom?.lobby)
     private val gameHost = gameFactory.create(checkpointFile.parentFile, savedRoom?.gameState)
     private val registeredGames = gameHost.games
+    private val gamesMetadata = JSONArray().apply {
+        registeredGames.values.forEach { registered ->
+            val descriptor = registered.descriptor
+            put(JSONObject().put("id", descriptor.id).put("title", descriptor.title)
+                .put("minimum", descriptor.minimum).put("maximum", descriptor.maximum).put("rounds", descriptor.rounds))
+        }
+    }
+    private val emptyHistory = JSONArray()
+    private val administratorActions = setOf("selectGame", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")
     private val gameCommands = GameCommandRouter(registeredGames)
     private var selectedMode = savedRoom?.mode?.takeIf { it in registeredGames } ?: gameHost.defaultMode
     private fun selectedGame() = requireNotNull(registeredGames[selectedMode]) { "Нет доступной игры" }
@@ -185,7 +194,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             lastSeen[id] = SystemClock.elapsedRealtime()
             lobby.reconnect(session)
         }
-        if (action in gameCommands.settingsActions || action in setOf("selectGame", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")) {
+        if (action in gameCommands.settingsActions || action in administratorActions) {
             require(id == hostSession.playerId) { "Только администратор" }
         }
         when (action) {
@@ -243,8 +252,13 @@ class GameServer(private val assets: AssetManager, val address: String, administ
 
     private fun expireDisconnected() {
         val now = SystemClock.elapsedRealtime()
-        for ((id, seen) in lastSeen) {
-            if (now - seen > 30_000) sessions[id]?.let { lobby.disconnect(it) }
+        val iterator = lastSeen.entries.iterator()
+        while (iterator.hasNext()) {
+            val (id, seen) = iterator.next()
+            if (now - seen > 30_000) {
+                sessions[id]?.let { lobby.disconnect(it) }
+                iterator.remove()
+            }
         }
     }
 
@@ -284,15 +298,9 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }.onSuccess { recordedGame = activeGameId }
                 .onFailure { history.remove(history.length() - 1) }
         }
-        val games = JSONArray()
-        registeredGames.values.forEach { registered ->
-            val descriptor = registered.descriptor
-            games.put(JSONObject().put("id", descriptor.id).put("title", descriptor.title)
-                .put("minimum", descriptor.minimum).put("maximum", descriptor.maximum).put("rounds", descriptor.rounds))
-        }
-        return game.put("mode", selectedMode).put("games", games)
+        return game.put("mode", selectedMode).put("games", gamesMetadata)
             .put("locked", lobby.locked).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)
-            .put("history", if (phase == "LOBBY") history else JSONArray())
+            .put("history", if (phase == "LOBBY") history else emptyHistory)
             .put("serverNow", SystemClock.elapsedRealtime()).put("type", "state").put("roomId", roomId)
             .put("sequence", ++sequence).put("code", roomCode).put("joinUrl", "http://$address:8080/play")
     }
