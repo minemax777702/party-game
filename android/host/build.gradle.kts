@@ -44,12 +44,8 @@ android {
 }
 dependencies {
     implementation("androidx.core:core:1.13.1")
-    testImplementation("junit:junit:4.13.2")
     implementation(project(":server"))
     implementation(project(":game-runtime"))
-    testImplementation(project(":lobby"))
-    testImplementation(project(":game-engine"))
-    implementation("com.google.zxing:core:3.5.3")
 }
 
 val webDirectory = rootProject.layout.projectDirectory.dir("web")
