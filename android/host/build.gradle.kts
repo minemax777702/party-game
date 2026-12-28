@@ -1,3 +1,5 @@
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -48,34 +50,54 @@ dependencies {
     implementation(project(":game-runtime"))
 }
 
-val webDirectory = rootProject.layout.projectDirectory.dir("web")
+@CacheableTask
+abstract class BuildWebTask : DefaultTask() {
+    @get:Internal
+    abstract val webRoot: DirectoryProperty
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Input
+    abstract val nodeVersion: Property<String>
+
+    @get:Input
+    abstract val npmVersion: Property<String>
+
+    @get:OutputDirectory
+    abstract val destination: DirectoryProperty
+
+    @get:Inject
+    abstract val execOperations: org.gradle.process.ExecOperations
+
+    @TaskAction
+    fun build() {
+        execOperations.exec {
+            workingDir(webRoot.get().asFile)
+            commandLine("npm", "run", "build")
+        }
+    }
+}
+
+class MissingWebLock : org.gradle.api.specs.Spec<Task> {
+    override fun isSatisfiedBy(element: Task): Boolean = true
+}
+
+val webDirectory = rootProject.layout.projectDirectory.dir("web")
 val prebuiltWeb = providers.gradleProperty("prebuiltWeb").map { it.toBoolean() }.orElse(false)
 
-val hasWebLock = webDirectory.file("package-lock.json").asFile.isFile
-
-val buildWeb by tasks.registering(Exec::class) {
-    workingDir(webDirectory.asFile)
-    commandLine("npm", "run", "build")
-
-    inputs.files(
-        webDirectory.asFileTree.matching {
-            include("src/**")
-            include("scripts/**")
-            include("public/**")
-            include("package.json")
-            include("package-lock.json")
-            include("vite.config.*")
-            include("tailwind.config.*")
-            include("postcss.config.*")
-            include("index.html")
-        }
-    ).withPathSensitivity(PathSensitivity.RELATIVE)
-
-    inputs.property("nodeVersion", providers.exec { commandLine("node", "--version") }.standardOutput.asText.map { it.trim() })
-    inputs.property("npmVersion", providers.exec { commandLine("npm", "--version") }.standardOutput.asText.map { it.trim() })
-    outputs.dir(webDirectory.dir("dist"))
-    outputs.cacheIf { hasWebLock }
+val buildWeb by tasks.registering(BuildWebTask::class) {
+    webRoot.set(webDirectory)
+    sources.from(webDirectory.asFileTree.matching {
+        include("src/**", "scripts/**", "public/**", "package.json", "package-lock.json", "vite.config.*", "tailwind.config.*", "postcss.config.*", "index.html")
+    })
+    nodeVersion.set(providers.exec { commandLine("node", "--version") }.standardOutput.asText.map { it.trim() })
+    npmVersion.set(providers.exec { commandLine("npm", "--version") }.standardOutput.asText.map { it.trim() })
+    destination.set(webDirectory.dir("dist"))
+    if (!webDirectory.file("package-lock.json").asFile.isFile) {
+        outputs.doNotCacheIf("Dependency lockfile is missing", MissingWebLock())
+    }
 }
 
 tasks.named("preBuild") {
