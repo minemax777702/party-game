@@ -7,8 +7,6 @@
     "build": "vite build",
     "test": "node --test test/*.test.js",
     "dev": "vite",
-    "prebuild": "node scripts/generate-music.js",
-    "predev": "node scripts/generate-music.js",
     "test:ui": "node test/ui.browser.js"
   },
   "dependencies": {
