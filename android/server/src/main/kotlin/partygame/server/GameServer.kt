@@ -73,6 +73,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     fun launch() {
         start(SOCKET_READ_TIMEOUT, false)
         try {
+            push.connectionLostTimeout = 30
             push.start()
             saveRoom(true)
             scheduler.scheduleAtFixedRate({ runCatching {
@@ -130,7 +131,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         if (request.optString("action") in privateActions || request.optString("action") == "reconnect" && privateActions.isNotEmpty()) {
                             response.put("personal", privateState(request))
                         }
-                        runCatching { push.broadcast(snapshot.toString()) }
+                        broadcastState(snapshot)
                         response
                     }
                     json(result)
@@ -233,7 +234,17 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         lastPublish = SystemClock.elapsedRealtime()
         val snapshot = state()
         runCatching { saveRoom(false) }
-        if (push.connections.isNotEmpty()) push.broadcast(snapshot.toString())
+        broadcastState(snapshot)
+    }
+
+    private fun broadcastState(snapshot: JSONObject) {
+        val connections = push.connections
+        if (connections.isEmpty()) return
+        val message = snapshot.toString()
+        for (connection in connections) {
+            if (!connection.isOpen || connection.hasBufferedData()) continue
+            runCatching { connection.send(message) }
+        }
     }
 
     private fun state(): JSONObject {
