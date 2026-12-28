@@ -27,5 +27,5 @@ Android-хост — авторитетный источник состояни�
 
 `gradle :game-contract:test :game-engine:test :reaction:test :word-duel:test :battleship:test :quiz:test :game-runtime:testDebugUnitTest :server:testDebugUnitTest :lobby:test :app:testDebugUnitTest`
 
-Тест движка использует искусственную игру без зависимостей от реальных игровых модулей.
+Тест движка использует искусственную игру без зависимостей от реальных игровых модулей. При запуске задач `:game-engine:test` и `:game-engine:check` проверяется граф проектных зависимостей для основного и тестового classpath: разрешён только `game-contract`, включая транзитивные зависимости.
 
