@@ -12,6 +12,15 @@ android {
         versionCode = providers.environmentVariable("PARTY_VERSION_CODE").orNull?.toInt() ?: 4
         versionName = "0.8.0"
     }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt")
+            )
+        }
+    }
     val signingPath = providers.environmentVariable("PARTY_SIGNING_FILE").orNull
     if (signingPath != null) {
         signingConfigs.create("distribution") {
