@@ -59,6 +59,7 @@ class MainActivity : Activity() {
 
     private var web: WebView? = null
     private var currentRoomUrl: String? = null
+    private var isActivityResumed = false
     private var starting = false
     private var bound = false
     private var service: HostService? = null
@@ -303,6 +304,7 @@ class MainActivity : Activity() {
             }
         }
         web = view
+        if (!isActivityResumed) view.onPause()
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.loadUrl("$roomUrl#$playerId:$token")
     }
@@ -328,10 +330,25 @@ class MainActivity : Activity() {
         if (web != null) confirmClose() else super.onBackPressed()
     }
 
+    override fun onResume() {
+        super.onResume()
+        isActivityResumed = true
+        web?.onResume()
+    }
+
+    override fun onPause() {
+        isActivityResumed = false
+        web?.onPause()
+        super.onPause()
+    }
+
     private fun destroyWeb() {
         web?.let { view ->
-            root.removeView(view)
+            view.onPause()
             view.stopLoading()
+            root.removeView(view)
+            view.webViewClient = WebViewClient()
+            view.removeAllViews()
             view.destroy()
         }
         web = null
