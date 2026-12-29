@@ -27,26 +27,33 @@ class HostService : Service() {
         private set
     private var wakeLock: PowerManager.WakeLock? = null
     private val networkHandler = Handler(Looper.getMainLooper())
+    private var recoveryPending = false
+    private var retryDelay = 3000L
     private val networkCheck = object : Runnable {
         override fun run() {
             val current = server
-            if (current != null) {
-                val address = localAddress()
-                if (address != null && address != current.address) {
-                    try {
+            val address = localAddress()
+            if (address != null && (recoveryPending || current != null && address != current.address)) {
+                try {
+                    if (current != null) {
                         current.flushCheckpoint()
-                        current.shutdown()
                         server = null
-                        startRoom(address, "Игрок 1", true)
-                        getSharedPreferences("host-recovery", MODE_PRIVATE).edit().putString("address", address).apply()
-                        failure = null
-                    } catch (error: Exception) {
-                        failure = error.message ?: "Не удалось восстановить сервер"
+                        recoveryPending = true
+                        current.shutdown()
                     }
-                    notifyState()
+                    val preferences = getSharedPreferences("host-recovery", MODE_PRIVATE)
+                    startRoom(address, preferences.getString("name", "Игрок 1") ?: "Игрок 1", true)
+                    preferences.edit().putString("address", address).apply()
+                    recoveryPending = false
+                    retryDelay = 3000L
+                    failure = null
+                } catch (error: Exception) {
+                    failure = error.message ?: "Не удалось восстановить сервер"
+                    retryDelay = (retryDelay * 2).coerceAtMost(30000L)
                 }
+                notifyState()
             }
-            networkHandler.postDelayed(this, 3000)
+            networkHandler.postDelayed(this, retryDelay)
         }
     }
 
@@ -64,7 +71,14 @@ class HostService : Service() {
     }
 
     private fun startRoom(address: String, name: String, restore: Boolean) {
-        server = GameServer(assets, address, name, java.io.File(filesDir, "game-history-v2.json"), java.io.File(filesDir, "active-room-v2.bin"), restore, PartyGameHostFactory).also { it.launch() }
+        val candidate = GameServer(assets, address, name, java.io.File(filesDir, "game-history-v2.json"), java.io.File(filesDir, "active-room-v2.bin"), restore, PartyGameHostFactory)
+        try {
+            candidate.launch()
+            server = candidate
+        } catch (error: Exception) {
+            runCatching { candidate.shutdown() }
+            throw error
+        }
     }
 
     private val listeners = linkedSetOf<() -> Unit>()
@@ -111,7 +125,11 @@ class HostService : Service() {
     }
 
     fun closeRoom() {
+        recoveryPending = false
         networkHandler.removeCallbacks(networkCheck)
+        if (server == null) {
+            android.util.AtomicFile(java.io.File(filesDir, "active-room-v2.bin")).delete()
+        }
         getSharedPreferences("host-recovery", MODE_PRIVATE).edit().clear().commit()
         server?.discardRoom()
         server?.shutdown()
