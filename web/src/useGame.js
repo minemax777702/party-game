@@ -3,6 +3,8 @@ import { acceptState, mergePresentation, remainingAt } from './state.js'
 import { privateKey, gameUi } from './games.js'
 import { clockSample, bestClockSample } from './clockSync.js'
 
+export const PROTOCOL_VERSION = 1
+
 export const gameClockKey = Symbol('gameClock')
 export const connectionKey = Symbol('connection')
 export const privateGameKey = Symbol('privateGame')
@@ -78,6 +80,10 @@ export function useGame(role) {
   }
 
   function apply(value) {
+    if (value?.protocolVersion !== PROTOCOL_VERSION) {
+      error.value = 'Несовместимая версия протокола. Обновите страницу.'
+      return
+    }
     if (stopped || retiredRooms.has(value?.roomId) || !acceptState(latest, value)) return
     if (latest && latest.roomId !== value.roomId) {
       retiredRooms.add(latest.roomId)
@@ -114,9 +120,10 @@ export function useGame(role) {
       const response = await fetch(path, {
         method: body ? 'POST' : 'GET', cache: 'no-store', signal: controller.signal,
         headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
-        body: body ? JSON.stringify(body) : undefined
+        body: body ? JSON.stringify({ ...body, protocolVersion: PROTOCOL_VERSION }) : undefined
       })
       const data = await response.json()
+      if (data.protocolVersion !== PROTOCOL_VERSION) throw new Error('Несовместимая версия протокола. Обновите страницу.')
       if (!response.ok) throw new Error(data.error || 'Ошибка сервера')
       return data
     } finally { clearTimeout(timeout) }
