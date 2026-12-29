@@ -23,6 +23,7 @@ export function useGame(role) {
   let anchor = { remaining: 0, at: 0, running: false }
   let socket, retry, poll, heartbeat, clock, watchdog
   let reconnectDelay = 1000
+  let socketOpenedAt = 0
   let stopped = false, reading = false, epoch = 0, heartbeatPending = false
 
   function save(value) {
@@ -178,6 +179,7 @@ export function useGame(role) {
     try {
       const connection = new WebSocket('ws://' + location.hostname + ':8081')
       socket = connection
+      socketOpenedAt = Date.now()
       connection.onopen = () => {
         if (stopped || socket !== connection) return
         if (session.value) command('reconnect', {}, true)
@@ -200,7 +202,18 @@ export function useGame(role) {
     } catch { scheduleReconnect() }
   }
 
+  function recoverConnection() {
+    if (stopped) return
+    reconnectDelay = 1000
+    clearTimeout(retry)
+    if (socket && socket.readyState < 2) socket.close()
+    else connect()
+    refresh()
+    if (session.value) command('reconnect', {}, true)
+  }
+
   onMounted(() => {
+    window.addEventListener('online', recoverConnection)
     refresh()
     synchronizeClock()
     syncTimer=setInterval(synchronizeClock,15000)
@@ -209,6 +222,7 @@ export function useGame(role) {
     watchdog = setInterval(() => {
       // A short socket reconnect must not toggle the entire UI.
       online.value = Date.now() - lastSnapshotAt < 6500
+      if (socket && (socket.readyState === 0 || socket.readyState === 1) && Date.now() - Math.max(lastSnapshotAt, socketOpenedAt) > 10000) socket.close()
     }, 500)
     poll = setInterval(() => {
       if (socket?.readyState !== 1 || Date.now() - lastSnapshotAt > 3000) refresh()
@@ -218,6 +232,7 @@ export function useGame(role) {
   })
   onUnmounted(() => {
     stopped = true
+    window.removeEventListener('online', recoverConnection)
     clearTimeout(retry)
     clearInterval(syncTimer)
     clearInterval(poll)
