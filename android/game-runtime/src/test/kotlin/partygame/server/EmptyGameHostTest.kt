@@ -6,6 +6,20 @@ import partygame.lobby.Lobby
 import java.io.File
 
 class EmptyGameHostTest {
+    @Test fun emptyRegistryDoesNotExposeSessionCredentials() {
+        val lobby = Lobby("Host")
+        val first = lobby.join("First")
+        val second = lobby.join("Second")
+        PartyGameHostFactory.create(File("."), null).use { host ->
+            val publicState = host.state(lobby.snapshot().players).toString()
+            for (session in listOf(lobby.hostSession, first, second)) {
+                assertFalse(publicState.contains(session.token))
+                assertNull(host.privateState(session.playerId))
+            }
+            assertNull(host.privateState("unknown-player"))
+        }
+    }
+
     @Test fun emptyRegistrySupportsLobbyAndCheckpoint() {
         val lobby = Lobby("Host")
         lobby.join("Guest")
