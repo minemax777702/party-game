@@ -85,16 +85,20 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private var roomDirty = true
     private var persistenceEnabled = true
     val hostSession = lobby.hostSession
-    private val push = object : WebSocketServer(InetSocketAddress(address, 8081), 2) {
+    private val authorizedSockets = java.util.concurrent.ConcurrentHashMap.newKeySet<WebSocket>()
+    private val push = object : WebSocketServer(InetSocketAddress(address, 8081), 2, listOf(org.java_websocket.drafts.Draft_6455(emptyList<org.java_websocket.extensions.IExtension>(), 8192))) {
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
             val origin = handshake.getFieldValue("Origin")
             if (origin != "http://$address:8080" || connections.size > 64) connection.close(1008, "Invalid origin")
             else synchronized(lock) {
                 if (stopping.get()) connection.close(1001, "Server stopping")
-                else connection.send(state().toString())
+                else {
+                    authorizedSockets.add(connection)
+                    connection.send(state().toString())
+                }
             }
         }
-        override fun onClose(connection: WebSocket, code: Int, reason: String, remote: Boolean) = Unit
+        override fun onClose(connection: WebSocket, code: Int, reason: String, remote: Boolean) { authorizedSockets.remove(connection) }
         override fun onMessage(connection: WebSocket, message: String) { connection.close(1008, "Read-only connection") }
         override fun onError(connection: WebSocket?, error: Exception) = Unit
         override fun onStart() = Unit
@@ -241,7 +245,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
 
     private fun privateState(request: JSONObject): JSONObject {
         val session = sessions[request.getString("id")]
-        require(session != null && session.token == request.optString("token")) { "Сессия недействительна" }
+        require(session != null && java.security.MessageDigest.isEqual(session.token.toByteArray(Charsets.UTF_8), request.optString("token").toByteArray(Charsets.UTF_8))) { "Сессия недействительна" }
         val personal = gameHost.privateState(session.playerId) ?: return JSONObject()
         return personal.put("privateSequence", ++privateSequence).put("roomId", roomId)
     }
@@ -349,7 +353,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         if (connections.isEmpty()) return
         var message: String? = null
         for (connection in connections) {
-            if (!connection.isOpen || connection.hasBufferedData()) continue
+            if (!connection.isOpen || connection.hasBufferedData() || connection !in authorizedSockets) continue
             val payload = message ?: snapshot.toString().also { message = it }
             runCatching { connection.send(payload) }
         }
