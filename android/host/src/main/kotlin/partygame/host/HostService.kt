@@ -27,7 +27,8 @@ class HostService : Service() {
         private set
     private var wakeLock: PowerManager.WakeLock? = null
     private val networkHandler = Handler(Looper.getMainLooper())
-    private var recoveryPending = false
+    var recoveryPending = false
+        private set
     private var retryDelay = 3000L
     private val networkCheck = object : Runnable {
         override fun run() {
@@ -67,7 +68,12 @@ class HostService : Service() {
                 it.address is Inet4Address && !it.address.isLoopbackAddress
             }?.address?.hostAddress?.let { return it }
         }
-        return null
+        return runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback && (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) }
+                .flatMap { it.inetAddresses.toList() }
+                .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
+        }.getOrNull()
     }
 
     private fun startRoom(address: String, name: String, restore: Boolean) {
@@ -100,28 +106,46 @@ class HostService : Service() {
         val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "game") else Notification.Builder(this)
         startForeground(1, notification.setContentTitle("Party Game").setContentText("Комната запущена")
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(open).setOngoing(true).build())
-        if (server == null) {
+        if (server == null && !recoveryPending) {
             val preferences = getSharedPreferences("host-recovery", MODE_PRIVATE)
             val address = localAddress() ?: intent?.getStringExtra("address") ?: preferences.getString("address", null)
-            if (address == null) { stopSelf(); return START_NOT_STICKY }
+            if (intent == null && preferences.getString("address", null) != null && localAddress() == null) {
+                recoveryPending = true
+                acquireWakeLock()
+                networkHandler.removeCallbacks(networkCheck)
+                networkHandler.postDelayed(networkCheck, 3000)
+                notifyState()
+                return START_STICKY
+            }
+            if (address == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
             failure = null
             try {
                 startRoom(address, intent?.getStringExtra("name") ?: preferences.getString("name", "Игрок 1") ?: "Игрок 1", intent?.getBooleanExtra("restore", false) ?: true)
-                wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
+                acquireWakeLock()
                 preferences.edit().putString("address", address).putString("name", intent?.getStringExtra("name") ?: preferences.getString("name", "Игрок 1")).apply()
                 failure = null
             } catch (error: Exception) {
                 failure = error.message ?: "Не удалось запустить сервер"
                 server?.shutdown()
                 server = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (intent == null && preferences.getString("address", null) != null) {
+                    recoveryPending = true
+                    acquireWakeLock()
+                } else {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
         }
         networkHandler.removeCallbacks(networkCheck)
-        if (server != null) networkHandler.postDelayed(networkCheck, 3000)
+        if (server != null || recoveryPending) networkHandler.postDelayed(networkCheck, 3000)
         notifyState()
-        return if (server != null) START_STICKY else START_NOT_STICKY
+        return if (server != null || recoveryPending) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
     }
 
     fun closeRoom() {
@@ -129,6 +153,7 @@ class HostService : Service() {
         networkHandler.removeCallbacks(networkCheck)
         if (server == null) {
             android.util.AtomicFile(java.io.File(filesDir, "active-room-v2.bin")).delete()
+            android.util.AtomicFile(java.io.File(filesDir, "active-room-v2.bin.previous")).delete()
         }
         getSharedPreferences("host-recovery", MODE_PRIVATE).edit().clear().commit()
         server?.discardRoom()
