@@ -150,7 +150,20 @@ export function useGame(role) {
     const generation = epoch
     const identity = session.value
     try {
-      const result = await request('/api/command', { ...fields, action, ...(identity || {}) })
+      const bytes = new Uint8Array(16)
+      window.crypto.getRandomValues(bytes)
+      const commandId = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+      const payload = { ...fields, action, ...(identity || {}), commandId }
+      let result
+      try {
+        result = await request('/api/command', payload)
+      } catch (failure) {
+        if (stopped || generation !== epoch || latest?.roomId == null ||
+            (failure.name !== 'AbortError' && !(failure instanceof TypeError))) throw failure
+        const current = await request('/api/clock')
+        if (current.roomId !== latest.roomId) throw failure
+        result = await request('/api/command', payload)
+      }
       if (stopped || generation !== epoch) return
       if (action === 'join') save({ id: result.id, token: result.token })
       if (action === 'leave') save(null)
