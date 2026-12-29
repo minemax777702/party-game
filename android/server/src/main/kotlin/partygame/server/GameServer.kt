@@ -23,6 +23,18 @@ import java.util.concurrent.TimeUnit
 
 class GameServer(private val assets: AssetManager, val address: String, administratorName: String, private val historyFile: File, private val checkpointFile: File, restore: Boolean = false, gameFactory: GameHostFactory) : NanoHTTPD(address, 8080) {
     private val lock = Any()
+    private val requestLimits = LinkedHashMap<String, Pair<Long, Int>>()
+    private val joinLimits = LinkedHashMap<String, Pair<Long, Int>>()
+
+    private fun allowRequest(limits: LinkedHashMap<String, Pair<Long, Int>>, key: String, maximum: Int, window: Long): Boolean = synchronized(limits) {
+        val now = SystemClock.elapsedRealtime()
+        val previous = limits[key]
+        val entry = if (previous == null || now - previous.first >= window) now to 0 else previous
+        if (entry.second >= maximum) return@synchronized false
+        limits[key] = entry.first to (entry.second + 1)
+        while (limits.size > 512) limits.remove(limits.keys.first())
+        true
+    }
     private val stopping = java.util.concurrent.atomic.AtomicBoolean(false)
     private val assetPattern = Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")
     private val pagePaths = setOf("/", "/tv", "/play", "/host")
@@ -76,14 +88,14 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val push = object : WebSocketServer(InetSocketAddress(address, 8081), 2) {
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
             val origin = handshake.getFieldValue("Origin")
-            if (origin != "http://$address:8080") connection.close(1008, "Invalid origin")
+            if (origin != "http://$address:8080" || connections.size > 64) connection.close(1008, "Invalid origin")
             else synchronized(lock) {
                 if (stopping.get()) connection.close(1001, "Server stopping")
                 else connection.send(state().toString())
             }
         }
         override fun onClose(connection: WebSocket, code: Int, reason: String, remote: Boolean) = Unit
-        override fun onMessage(connection: WebSocket, message: String) = Unit
+        override fun onMessage(connection: WebSocket, message: String) { connection.close(1008, "Read-only connection") }
         override fun onError(connection: WebSocket?, error: Exception) = Unit
         override fun onStart() = Unit
     }
@@ -159,6 +171,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
 
     override fun serve(session: IHTTPSession): Response {
         if (stopping.get()) return json(JSONObject().put("error", "Сервер остановлен"), Response.Status.SERVICE_UNAVAILABLE)
+        if (!allowRequest(requestLimits, session.remoteIpAddress, 180, 60000L)) return json(JSONObject().put("error", "Слишком много запросов"), Response.Status.lookup(429) ?: Response.Status.FORBIDDEN)
         return try {
             when {
                 session.method == Method.GET && session.uri in pagePaths ->
@@ -181,6 +194,15 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     val length = session.headers["content-length"]?.toIntOrNull() ?: -1
                     require(length in 1..8192) { "Недопустимый запрос" }
                     val request = JSONObject(readUtf8Body(session.inputStream, length))
+                    val action = request.opt("action")
+                    require(action is String && action.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,63}"))) { "Недопустимая команда" }
+                    if (action == "join") {
+                        require(request.opt("code") is String && request.optString("code").matches(Regex("[0-9]{4}"))) { "Недопустимый код комнаты" }
+                        require(request.opt("name") is String && request.optString("name").length in 1..80) { "Недопустимое имя" }
+                        if (request.optString("code") != roomCode && !allowRequest(joinLimits, session.remoteIpAddress, 5, 60000L)) return json(JSONObject().put("error", "Слишком много попыток подключения"), Response.Status.lookup(429) ?: Response.Status.FORBIDDEN)
+                    } else {
+                        require(request.opt("id") is String && request.optString("id").length in 1..128 && request.opt("token") is String && request.optString("token").length in 1..256) { "Недопустимая сессия" }
+                    }
                     val result = synchronized(lock) {
                         check(!stopping.get()) { "Сервер остановлен" }
                         if (request.optString("action") == "private") return@synchronized privateState(request)
