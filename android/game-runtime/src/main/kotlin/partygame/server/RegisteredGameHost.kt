@@ -19,6 +19,7 @@ internal class RegisteredGameHost(
     override val games = registrations.associateBy { it.descriptor.id }
 
     init {
+        require(registrations.all { it.contractVersion == partygame.game.GAME_CONTRACT_VERSION }) { "Несовместимая версия игрового контракта" }
         require(games.size == registrations.size && (defaultMode in games || games.isEmpty() && defaultMode.isEmpty()))
         if (saved != null) {
             require(saved.version == 1 && saved.games.keys == games.keys) { "Неизвестная версия состояния" }
