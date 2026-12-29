@@ -11,7 +11,7 @@ import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
 import { rank, invitationCode } from '../state.js'
 import { games, gameInfo, gameTitle, gameUi } from '../games.js'
-const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean})
+const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean,loadHistory:Function})
 const emit=defineEmits(['command'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
 try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Number(localStorage.getItem('party-avatar'))||0}catch{}
@@ -30,7 +30,20 @@ function send(action,fields={}) {
   if(action==='join'){try{localStorage.setItem('party-player-name',name.value);localStorage.setItem('party-avatar',String(avatar.value))}catch{}}
   emit('command',action,fields)
 }
-function open(which){if(which==='music')volume.value=props.state.musicVolume;modal.value=which}
+const history=ref([]),historyLoading=ref(false),historyFailed=ref(false)
+async function open(which){
+  if(which==='music')volume.value=props.state.musicVolume
+  modal.value=which
+  if(which!=='history')return
+  history.value=[]
+  historyLoading.value=true
+  historyFailed.value=false
+  try {
+    const result=await props.loadHistory()
+    if(Array.isArray(result?.history))history.value=result.history
+    else historyFailed.value=true
+  } finally {historyLoading.value=false}
+}
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
@@ -95,8 +108,10 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
     <label class="field mt-4">Громкость · {{volume}}%<input v-model.number="volume" type="range" min="0" max="100" step="5" :disabled="!ready" @change="send('music',{enabled:state.musicEnabled,volume})"></label>
   </Modal>
   <Modal v-if="modal==='history'" title="История игр" @close="modal=''">
-    <p v-if="!state.history.length" class="empty-state">Завершённых игр пока нет</p>
-    <article v-for="game in [...state.history].reverse()" :key="game.gameId" class="history-entry">
+    <p v-if="historyLoading" class="empty-state">Загрузка истории…</p>
+    <p v-else-if="historyFailed" class="empty-state">Не удалось загрузить историю</p>
+    <p v-else-if="!history.length" class="empty-state">Завершённых игр пока нет</p>
+    <article v-for="game in [...history].reverse()" :key="game.gameId" class="history-entry">
       <h3>{{new Date(game.date).toLocaleString('ru-RU')}}</h3><small>{{gameTitle(game.mode)}} · {{game.rounds}} раундов</small>
       <div v-for="p in rank(game.players.filter(p=>p.participating))" :key="p.id" class="history-row"><span>{{p.rank}}. {{p.name}}</span><strong>{{p.score}}</strong></div>
     </article>

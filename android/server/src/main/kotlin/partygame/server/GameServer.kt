@@ -23,17 +23,23 @@ import java.util.concurrent.TimeUnit
 
 class GameServer(private val assets: AssetManager, val address: String, administratorName: String, private val historyFile: File, private val checkpointFile: File, restore: Boolean = false, gameFactory: GameHostFactory) : NanoHTTPD(address, 8080) {
     private val lock = Any()
-    private val requestLimits = LinkedHashMap<String, Pair<Long, Int>>()
-    private val joinLimits = LinkedHashMap<String, Pair<Long, Int>>()
+    private val requestLimits = RequestLimits(180, 60_000, SystemClock::elapsedRealtime)
+    private val joinLimits = RequestLimits(5, 60_000, SystemClock::elapsedRealtime)
+    private val socketLimits = RequestLimits(30, 60_000, SystemClock::elapsedRealtime)
+    private val expectedOrigin = "http://$address:8080"
+    private val identifierPattern = Regex("[A-Za-z0-9-]{1,128}")
+    private val tokenPattern = Regex("[a-f0-9]{64}")
+    private val commandIdPattern = Regex("[A-Za-z0-9-]{1,80}")
+    private val actionPattern = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")
 
-    private fun allowRequest(limits: LinkedHashMap<String, Pair<Long, Int>>, key: String, maximum: Int, window: Long): Boolean = synchronized(limits) {
-        val now = SystemClock.elapsedRealtime()
-        val previous = limits[key]
-        val entry = if (previous == null || now - previous.first >= window) now to 0 else previous
-        if (entry.second >= maximum) return@synchronized false
-        limits[key] = entry.first to (entry.second + 1)
-        while (limits.size > 512) limits.remove(limits.keys.first())
-        true
+    init {
+        setAsyncRunner(object : DefaultAsyncRunner() {
+            @Synchronized
+            override fun exec(clientHandler: ClientHandler) {
+                if (running.size >= 64) clientHandler.close()
+                else super.exec(clientHandler)
+            }
+        })
     }
     private val stopping = java.util.concurrent.atomic.AtomicBoolean(false)
     private val assetPattern = Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")
@@ -55,7 +61,6 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 .put("minimum", descriptor.minimum).put("maximum", descriptor.maximum).put("rounds", descriptor.rounds))
         }
     }
-    private val emptyHistory = JSONArray()
     private val administratorActions = setOf("selectGame", "lock", "kick", "start", "next", "reset", "pause", "resume", "skip", "music")
     private val gameCommands = GameCommandRouter(registeredGames)
     private var selectedMode = savedRoom?.mode?.takeIf { it in registeredGames } ?: gameHost.defaultMode
@@ -89,7 +94,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val push = object : WebSocketServer(InetSocketAddress(address, 8081), 2, listOf(org.java_websocket.drafts.Draft_6455(emptyList<org.java_websocket.extensions.IExtension>(), 8192))) {
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
             val origin = handshake.getFieldValue("Origin")
-            if (origin != "http://$address:8080" || connections.size > 64) connection.close(1008, "Invalid origin")
+            val peer = connection.remoteSocketAddress?.address?.hostAddress
+            if (origin != expectedOrigin || handshake.getFieldValue("Host") != "$address:8081" ||
+                handshake.resourceDescriptor != "/" || peer == null || !socketLimits.allow(peer) ||
+                connections.size > 64) connection.close(1008, "Connection rejected")
             else synchronized(lock) {
                 if (stopping.get()) connection.close(1001, "Server stopping")
                 else {
@@ -100,6 +108,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
         override fun onClose(connection: WebSocket, code: Int, reason: String, remote: Boolean) { authorizedSockets.remove(connection) }
         override fun onMessage(connection: WebSocket, message: String) { connection.close(1008, "Read-only connection") }
+        override fun onMessage(connection: WebSocket, message: java.nio.ByteBuffer) { connection.close(1008, "Read-only connection") }
         override fun onError(connection: WebSocket?, error: Exception) = Unit
         override fun onStart() = Unit
     }
@@ -175,7 +184,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
 
     override fun serve(session: IHTTPSession): Response {
         if (stopping.get()) return json(JSONObject().put("error", "Сервер остановлен"), Response.Status.SERVICE_UNAVAILABLE)
-        if (!allowRequest(requestLimits, session.remoteIpAddress, 180, 60000L)) return json(JSONObject().put("error", "Слишком много запросов"), Response.Status.lookup(429) ?: Response.Status.FORBIDDEN)
+        if (session.headers["host"] != "$address:8080") return json(JSONObject().put("error", "Недопустимый адрес"), Response.Status.FORBIDDEN)
+        if (!requestLimits.allow(session.remoteIpAddress)) return limited("Слишком много запросов")
         return try {
             when {
                 session.method == Method.GET && session.uri in pagePaths ->
@@ -194,43 +204,56 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     }
                 session.method == Method.POST && session.uri == "/api/command" -> {
                     val origin = session.headers["origin"]
-                    require(origin == null || origin == "http://$address:8080") { "Недопустимый источник" }
+                    require(origin == null || origin == expectedOrigin) { "Недопустимый источник" }
+                    require(session.headers["transfer-encoding"] == null) { "Недопустимый запрос" }
+                    require(session.headers["content-type"]?.substringBefore(';')?.trim()?.equals("application/json", true) == true) { "Ожидается JSON" }
                     val length = session.headers["content-length"]?.toIntOrNull() ?: -1
                     require(length in 1..8192) { "Недопустимый запрос" }
-                    val request = JSONObject(readUtf8Body(session.inputStream, length))
+                    val body = readUtf8Body(session.inputStream, length)
+                    checkJsonDepth(body)
+                    val request = JSONObject(body)
                     val action = request.opt("action")
-                    require(action is String && action.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,63}"))) { "Недопустимая команда" }
+                    require(action is String && actionPattern.matches(action)) { "Недопустимая команда" }
+                    val rawCommandId = request.opt("commandId")
+                    require(rawCommandId == null || rawCommandId is String && commandIdPattern.matches(rawCommandId)) { "Недопустимый идентификатор команды" }
+                    val commandId = rawCommandId as? String ?: ""
                     if (action == "join") {
-                        require(request.opt("code") is String && request.optString("code").matches(Regex("[0-9]{4}"))) { "Недопустимый код комнаты" }
-                        require(request.opt("name") is String && request.optString("name").length in 1..80) { "Недопустимое имя" }
-                        if (request.optString("code") != roomCode && !allowRequest(joinLimits, session.remoteIpAddress, 5, 60000L)) return json(JSONObject().put("error", "Слишком много попыток подключения"), Response.Status.lookup(429) ?: Response.Status.FORBIDDEN)
+                        if (!joinLimits.allow(session.remoteIpAddress)) return limited("Слишком много попыток подключения")
+                        require(request.opt("code") is String && request.getString("code") == roomCode) { "Неверный код комнаты" }
+                        require(request.opt("name") is String && request.getString("name").trim().length in 1..24) { "Недопустимое имя" }
+                        if (request.has("avatar")) require(request.opt("avatar") is Int && request.getInt("avatar") in 0..7) { "Недопустимый аватар" }
                     } else {
-                        require(request.opt("id") is String && request.optString("id").length in 1..128 && request.opt("token") is String && request.optString("token").length in 1..256) { "Недопустимая сессия" }
+                        require(request.opt("id") is String && identifierPattern.matches(request.getString("id")) &&
+                            request.opt("token") is String && tokenPattern.matches(request.getString("token"))) { "Недопустимая сессия" }
                     }
                     val result = synchronized(lock) {
                         check(!stopping.get()) { "Сервер остановлен" }
-                        if (request.optString("action") == "private") return@synchronized privateState(request)
-                        val commandId = request.optString("commandId")
-                        require(commandId.isEmpty() || commandId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Недопустимый идентификатор команды" }
-                        val cacheKey = request.optString("id") + ":" + request.optString("token") + ":" + commandId
-                        val fingerprint = request.toString()
-                        if (commandId.isNotEmpty()) commandResults[cacheKey]?.let { cached ->
-                            require(cached.first == fingerprint) { "Повторный идентификатор команды" }
-                            return@synchronized JSONObject(cached.second).put("state", state())
+                        if (action != "join") authenticatedSession(request)
+                        if (action == "private") return@synchronized privateState(request)
+                        if (action == "history") {
+                            require(request.getString("id") == hostSession.playerId) { "Только администратор" }
+                            return@synchronized JSONObject().put("history", JSONArray(history.toString()))
                         }
+                        val cacheKey = if (action == "join") "join:" + session.remoteIpAddress + ":" + commandId
+                            else request.getString("id") + ":" + commandId
+                        val fingerprint = body
+                        val cacheable = commandId.isNotEmpty() && action != "reconnect" && action != "leave"
+                        if (cacheable) commandResults[cacheKey]?.let { cached ->
+                            require(cached.first == fingerprint) { "Повторный идентификатор команды" }
+                            val response = JSONObject(cached.second)
+                            if (action == "join") authenticatedSession(response)
+                            return@synchronized attachState(response, action, request, state())
+                        }
+                        validateCommandFields(action, request)
                         roomDirty = true
                         val response = command(request)
                         val snapshot = state()
-                        if (request.optString("action") != "reconnect") runCatching { saveRoom(true) }
-                        response.put("state", snapshot)
-                        val privateActions = registeredGames[selectedMode]?.privateUpdateActions.orEmpty()
-                        if (request.optString("action") in privateActions || request.optString("action") == "reconnect" && privateActions.isNotEmpty()) {
-                            response.put("personal", privateState(request))
-                        }
-                        if (commandId.isNotEmpty()) {
+                        if (action != "reconnect") runCatching { saveRoom(true) }
+                        if (cacheable) {
                             commandResults[cacheKey] = fingerprint to response.toString()
                             while (commandResults.size > 256) commandResults.remove(commandResults.keys.first())
                         }
+                        attachState(response, action, request, snapshot)
                         broadcastState(snapshot)
                         response
                     }
@@ -239,13 +262,47 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 else -> json(JSONObject().put("error", "Страница не найдена"), Response.Status.NOT_FOUND)
             }
         } catch (error: Exception) {
-            json(JSONObject().put("error", error.message ?: "Ошибка запроса"), Response.Status.BAD_REQUEST)
+            json(JSONObject().put("error", error.message?.takeIf { error is IllegalArgumentException || error is IllegalStateException } ?: "Ошибка запроса"), Response.Status.BAD_REQUEST)
         }
     }
 
-    private fun privateState(request: JSONObject): JSONObject {
+    private fun limited(message: String): Response =
+        json(JSONObject().put("error", message), object : Response.IStatus {
+            override fun getRequestStatus() = 429
+            override fun getDescription() = "429 Too Many Requests"
+        }).apply { addHeader("Retry-After", "60") }
+
+    private fun authenticatedSession(request: JSONObject): partygame.lobby.PlayerSession {
         val session = sessions[request.getString("id")]
-        require(session != null && java.security.MessageDigest.isEqual(session.token.toByteArray(Charsets.UTF_8), request.optString("token").toByteArray(Charsets.UTF_8))) { "Сессия недействительна" }
+        require(session != null && session.token == request.optString("token")) { "Сессия недействительна" }
+        return session
+    }
+
+    private fun validateCommandFields(action: String, request: JSONObject) {
+        when (action) {
+            "lock" -> require(request.opt("locked") is Boolean) { "Недопустимое значение блокировки" }
+            "kick" -> require(request.opt("playerId") is String && identifierPattern.matches(request.getString("playerId"))) { "Недопустимый игрок" }
+            "selectGame" -> require(request.opt("mode") is String && request.getString("mode") in registeredGames) { "Неизвестная игра" }
+            "music" -> require(request.opt("enabled") is Boolean && request.opt("volume") is Int &&
+                request.getInt("volume") in 0..100) { "Недопустимые настройки музыки" }
+        }
+        if (action in gameCommands.actions) {
+            require(request.opt("gameId") is String && identifierPattern.matches(request.getString("gameId")) &&
+                request.opt("round") is Int && request.getInt("round") >= 0) { "Недопустимое состояние игры" }
+        }
+    }
+
+    private fun attachState(response: JSONObject, action: String, request: JSONObject, snapshot: JSONObject): JSONObject {
+        response.put("state", snapshot)
+        val privateActions = registeredGames[selectedMode]?.privateUpdateActions.orEmpty()
+        if (action != "join" && action != "leave" && (action in privateActions || action == "reconnect" && privateActions.isNotEmpty())) {
+            response.put("personal", privateState(request))
+        }
+        return response
+    }
+
+    private fun privateState(request: JSONObject): JSONObject {
+        val session = authenticatedSession(request)
         val personal = gameHost.privateState(session.playerId) ?: return JSONObject()
         return personal.put("privateSequence", ++privateSequence).put("roomId", roomId)
     }
@@ -380,7 +437,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
         return game.put("mode", selectedMode).put("games", gamesMetadata)
             .put("locked", lobby.locked).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)
-            .put("history", if (phase == "LOBBY") history else emptyHistory)
+            .put("history", JSONArray())
             .put("serverNow", SystemClock.elapsedRealtime()).put("type", "state").put("roomId", roomId)
             .put("sequence", ++sequence).put("code", roomCode).put("joinUrl", "http://$address:8080/play")
     }
@@ -397,6 +454,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         return response.apply {
             addHeader("Cache-Control", if (path == "index.html") "no-cache" else if (path.startsWith("assets/")) "public, max-age=31536000, immutable" else "public, max-age=3600")
             addHeader("X-Content-Type-Options", "nosniff")
+            addHeader("Referrer-Policy", "no-referrer")
+            addHeader("X-Frame-Options", "DENY")
+            if (path == "index.html") {
+                addHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://$address:8081; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            }
         }
     }
 
@@ -423,11 +485,12 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
     }
 
-    private fun json(body: JSONObject, status: Response.Status = Response.Status.OK): Response =
+    private fun json(body: JSONObject, status: Response.IStatus = Response.Status.OK): Response =
         body.toString().toByteArray(Charsets.UTF_8).let { bytes ->
         newFixedLengthResponse(status, "application/json; charset=utf-8", ByteArrayInputStream(bytes), bytes.size.toLong())
         }.apply {
             addHeader("Cache-Control", "no-store")
             addHeader("X-Content-Type-Options", "nosniff")
+            if (status.requestStatus >= 400) closeConnection(true)
         }
 }

@@ -52,7 +52,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);window.removeEventListener('resize',re
       <div class="screen-body">
         <section v-if="!state" class="panel empty-screen"><Icon name="screen" size="38"/><h1>Подключение</h1><p class="muted">Подключитесь к локальной сети.</p></section>
         <Television v-else-if="role==='tv'" :state="state"/>
-        <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" @command="command"/>
+        <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" :load-history="() => command('history')" @command="command"/>
       </div>
       <div v-if="error" class="toast" role="alert"><Icon name="info"/><span>{{error}}</span><UiButton variant="icon" icon="close" label="Закрыть сообщение" @click="error=''"/></div>
     </main>

@@ -18,6 +18,7 @@ export function useGame(role) {
   const error = ref('')
   const pending = ref(false)
   const key = 'party-session:' + role
+  const storage = () => role === 'host' ? sessionStorage : localStorage
   let lastSnapshotAt = -Infinity
   let latest = null
   const retiredRooms = new Set()
@@ -30,13 +31,16 @@ export function useGame(role) {
   function save(value) {
     session.value = value
     try {
-      if (value) localStorage.setItem(key, JSON.stringify(value))
-      else localStorage.removeItem(key)
+      if (value) storage().setItem(key, JSON.stringify(value))
+      else storage().removeItem(key)
     } catch {}
   }
 
   if (role !== 'tv') {
-    try { session.value = JSON.parse(localStorage.getItem(key) || 'null') } catch {}
+    try {
+      if (role === 'host') localStorage.removeItem(key)
+      session.value = JSON.parse(storage().getItem(key) || 'null')
+    } catch {}
     const parts = location.hash.slice(1).split(':')
     if (role === 'host' && parts.length === 2) {
       save({ id: parts[0], token: parts[1] })

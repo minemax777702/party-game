@@ -29,7 +29,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private val api = "https://api.github.com/repos/minemax777702/party-game"
     private val browser = "https://github.com/minemax777702/party-game/releases"
     private var busy = false
-    private var closed = false
+    @Volatile private var closed = false
     private var pendingApk: File? = null
     private var pendingRelease: Release? = null
 
@@ -71,7 +71,8 @@ internal class UpdateManager(private val activity: Activity, private val canInst
         var newest: Release? = null
         for (index in 0 until releases.length()) {
             val item = releases.getJSONObject(index)
-            if (item.optBoolean("draft") || !item.optString("tag_name").startsWith("beta-")) continue
+            val tag = item.optString("tag_name")
+            if (item.optBoolean("draft") || !tag.matches(Regex("beta-[0-9]{1,10}"))) continue
             val assets = item.getJSONArray("assets")
             var metadataUrl = ""
             var apkUrl = ""
@@ -83,11 +84,13 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                 }
             }
             if (metadataUrl.isBlank() || apkUrl.isBlank()) continue
-            require(metadataUrl.startsWith("$browser/download/") && apkUrl.startsWith("$browser/download/"))
+            require(metadataUrl == "$browser/download/$tag/update.json" && apkUrl == "$browser/download/$tag/party-game.apk")
             val metadata = JSONObject(read(metadataUrl, "application/octet-stream", 16384))
             val release = Release(metadata.getLong("versionCode"), metadata.getString("versionName"),
                 metadata.getString("sha256"), metadata.getLong("size"), apkUrl)
-            require(release.sha256.matches(Regex("[a-f0-9]{64}")) && release.size in 1..100_000_000)
+            require(metadata.optBoolean("signedForUpdates") && release.versionCode > 0 &&
+                release.versionName.length in 1..80 && release.sha256.matches(Regex("[a-f0-9]{64}")) &&
+                release.size in 1..100_000_000)
             if (newest == null || release.versionCode > newest.versionCode) newest = release
             // Releases are published in descending run order by a serialized workflow.
             break
@@ -102,7 +105,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
         executor.execute {
             val result = runCatching {
                 check(directory.exists() || directory.mkdirs())
-                val temporary = File(directory, "update.tmp")
+                val temporary = File(directory, "download.apk")
                 val target = File(directory, "party-game.apk")
                 temporary.delete()
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -154,7 +157,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     }
 
     private fun install(file: File) {
-        if (!canInstall()) return
+        if (busy || closed || !canInstall()) return
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
             AlertDialog.Builder(activity).setTitle("Разрешение на установку")
                 .setMessage("Разрешите установку из Party Game, затем снова нажмите «Проверить обновления».")
@@ -163,30 +166,36 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             return
         }
         val release = pendingRelease ?: return
-        val valid = runCatching {
-            require(file.length() == release.size)
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buffer = ByteArray(32768)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
+        busy = true
+        executor.execute {
+            val valid = runCatching {
+                require(file.length() == release.size)
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(32768)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                require(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == release.sha256)
+                verifyPackage(file, release.versionCode)
+            }.isSuccess
+            ui {
+                busy = false
+                if (!valid) {
+                    pendingApk = null
+                    pendingRelease = null
+                    file.delete()
+                    message("Проверка обновления не пройдена. Скачайте его повторно.")
+                } else if (canInstall()) {
+                    val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", file)
+                    activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                 }
             }
-            require(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == release.sha256)
-            verifyPackage(file, release.versionCode)
-        }.isSuccess
-        if (!valid) {
-            pendingApk = null
-            pendingRelease = null
-            file.delete()
-            message("Проверка обновления не пройдена. Скачайте его повторно.")
-            return
         }
-        val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", file)
-        activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
     private fun read(url: String, accept: String, limit: Int): String {
@@ -209,14 +218,14 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private fun connect(address: String, accept: String): HttpURLConnection {
         var url = URL(address)
         repeat(5) {
-            require(url.protocol == "https" && url.userInfo == null && (url.port == -1 || url.port == 443) && url.host in setOf("api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"))
+            require(url.protocol == "https" && url.userInfo == null && url.ref == null && (url.port == -1 || url.port == 443) && url.host in setOf("api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"))
             val connection = url.openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10000
             connection.readTimeout = 20000
             connection.setRequestProperty("Accept", accept)
             connection.setRequestProperty("User-Agent", "PartyGame-Android")
-            val status = connection.responseCode
+            val status = try { connection.responseCode } catch (error: Exception) { connection.disconnect(); throw error }
             if (status in 200..299) return connection
             val location = connection.getHeaderField("Location")
             connection.disconnect()

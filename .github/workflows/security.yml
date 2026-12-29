@@ -3,6 +3,8 @@ on:
   push:
     branches: [beta]
   workflow_dispatch:
+  schedule:
+    - cron: '15 5 * * 1'
 permissions:
   contents: read
 jobs:
@@ -10,12 +12,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'beta' || github.ref }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Audit npm dependencies
         working-directory: web
-        run: npm audit --audit-level=high
+        run: npm audit --audit-level=moderate
       - uses: actions/setup-java@v5
         if: always()
         with:
@@ -32,10 +36,9 @@ jobs:
       - name: JVM tests
         if: always()
         run: gradle :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test --stacktrace
-      - name: Scan dependencies with OSV
+      - name: Resolve Android dependencies
         if: always()
-        uses: google/osv-scanner-action/osv-scanner-action@v2.2.3
-        with:
-          scan-args: |-
-            --recursive
-            .
+        run: gradle -I scripts/security-dependencies.init.gradle :app:exportSecurityDependencies
+      - name: Audit Android dependencies using OSV
+        if: always()
+        run: python3 scripts/audit-maven.py build/security/maven.txt

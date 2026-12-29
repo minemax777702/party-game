@@ -29,7 +29,7 @@ try {
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
     const state={type:'state',roomId:'room',gameId:'',sequence:1,phase:'LOBBY',round:0,total:0,paused:false,remaining:0,players:[...players],mode:'',games:[],party:null,code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[]}
-    if(role==='host') await page.addInitScript(()=>localStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
+    if(role==='host') await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
     await page.route('**/api/state',route=>route.fulfill({json:state}))
     await page.route('**/api/clock',route=>route.fulfill({json:{roomId:'room',serverNow:0}}))
     await page.route('**/api/command',async route=>{
