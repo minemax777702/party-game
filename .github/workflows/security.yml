@@ -1,0 +1,41 @@
+name: Security checks
+on:
+  push:
+    branches: [beta]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Audit npm dependencies
+        working-directory: web
+        run: npm audit --audit-level=high
+      - uses: actions/setup-java@v5
+        if: always()
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        if: always()
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        if: always()
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: JVM tests
+        if: always()
+        run: gradle :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test --stacktrace
+      - name: Scan dependencies with OSV
+        if: always()
+        uses: google/osv-scanner-action/osv-scanner-action@v2.2.3
+        with:
+          scan-args: |-
+            --recursive
+            .
