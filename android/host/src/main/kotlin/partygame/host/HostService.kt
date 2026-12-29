@@ -41,12 +41,14 @@ class HostService : Service() {
         startForeground(1, notification.setContentTitle("Party Game").setContentText("Комната запущена")
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(open).setOngoing(true).build())
         if (server == null) {
-            val address = intent?.getStringExtra("address")
+            val preferences = getSharedPreferences("host-recovery", MODE_PRIVATE)
+            val address = intent?.getStringExtra("address") ?: preferences.getString("address", null)
             if (address == null) { stopSelf(); return START_NOT_STICKY }
             failure = null
             try {
-                server = GameServer(assets, address, intent.getStringExtra("name") ?: "Игрок 1", java.io.File(filesDir, "game-history-v2.json"), java.io.File(filesDir, "active-room-v2.bin"), intent.getBooleanExtra("restore", false), PartyGameHostFactory).also { it.launch() }
+                server = GameServer(assets, address, intent?.getStringExtra("name") ?: preferences.getString("name", "Игрок 1") ?: "Игрок 1", java.io.File(filesDir, "game-history-v2.json"), java.io.File(filesDir, "active-room-v2.bin"), intent?.getBooleanExtra("restore", false) ?: true, PartyGameHostFactory).also { it.launch() }
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
+                preferences.edit().putString("address", address).putString("name", intent?.getStringExtra("name") ?: preferences.getString("name", "Игрок 1")).apply()
                 failure = null
             } catch (error: Exception) {
                 failure = error.message ?: "Не удалось запустить сервер"
@@ -57,10 +59,11 @@ class HostService : Service() {
             }
         }
         notifyState()
-        return START_NOT_STICKY
+        return if (server != null) START_STICKY else START_NOT_STICKY
     }
 
     fun closeRoom() {
+        getSharedPreferences("host-recovery", MODE_PRIVATE).edit().clear().commit()
         server?.discardRoom()
         server?.shutdown()
         server = null
