@@ -27,6 +27,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     private val pagePaths = setOf("/", "/tv", "/play", "/host")
     private val roomId = UUID.randomUUID().toString()
     private var sequence = 0L
+    private val commandResults = LinkedHashMap<String, Pair<String, String>>()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val savedRoom = if (restore) {
         RoomStorage.read(checkpointFile) ?: error("Не удалось восстановить комнату")
@@ -156,6 +157,14 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     val request = JSONObject(readUtf8Body(session.inputStream, length))
                     val result = synchronized(lock) {
                         if (request.optString("action") == "private") return@synchronized privateState(request)
+                        val commandId = request.optString("commandId")
+                        require(commandId.isEmpty() || commandId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Недопустимый идентификатор команды" }
+                        val cacheKey = request.optString("id") + ":" + request.optString("token") + ":" + commandId
+                        val fingerprint = request.toString()
+                        if (commandId.isNotEmpty()) commandResults[cacheKey]?.let { cached ->
+                            require(cached.first == fingerprint) { "Повторный идентификатор команды" }
+                            return@synchronized JSONObject(cached.second).put("state", state())
+                        }
                         roomDirty = true
                         val response = command(request)
                         val snapshot = state()
@@ -164,6 +173,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         val privateActions = registeredGames[selectedMode]?.privateUpdateActions.orEmpty()
                         if (request.optString("action") in privateActions || request.optString("action") == "reconnect" && privateActions.isNotEmpty()) {
                             response.put("personal", privateState(request))
+                        }
+                        if (commandId.isNotEmpty()) {
+                            commandResults[cacheKey] = fingerprint to response.toString()
+                            while (commandResults.size > 256) commandResults.remove(commandResults.keys.first())
                         }
                         broadcastState(snapshot)
                         response
