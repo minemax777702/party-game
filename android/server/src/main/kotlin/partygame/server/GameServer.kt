@@ -212,6 +212,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     val body = readUtf8Body(session.inputStream, length)
                     checkJsonDepth(body)
                     val request = JSONObject(body)
+                    require(!request.has("protocolVersion") || request.opt("protocolVersion") == 1) { "Несовместимая версия протокола" }
                     val action = request.opt("action")
                     require(action is String && actionPattern.matches(action)) { "Недопустимая команда" }
                     val rawCommandId = request.opt("commandId")
@@ -439,7 +440,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             .put("locked", lobby.locked).put("musicEnabled", musicEnabled).put("musicVolume", musicVolume)
             .put("history", JSONArray())
             .put("serverNow", SystemClock.elapsedRealtime()).put("type", "state").put("roomId", roomId)
-            .put("sequence", ++sequence).put("code", roomCode).put("joinUrl", "http://$address:8080/play")
+            .put("protocolVersion", 1).put("sequence", ++sequence).put("code", roomCode).put("joinUrl", "http://$address:8080/play")
     }
 
     private fun asset(path: String, mime: String): Response {
@@ -486,7 +487,15 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     private fun json(body: JSONObject, status: Response.IStatus = Response.Status.OK): Response =
-        body.toString().toByteArray(Charsets.UTF_8).let { bytes ->
+        body.put("protocolVersion", 1).apply {
+            if (status.requestStatus >= 400) put("errorCode", when (status.requestStatus) {
+                403 -> "FORBIDDEN"
+                404 -> "NOT_FOUND"
+                429 -> "RATE_LIMITED"
+                503 -> "UNAVAILABLE"
+                else -> "INVALID_REQUEST"
+            })
+        }.toString().toByteArray(Charsets.UTF_8).let { bytes ->
         newFixedLengthResponse(status, "application/json; charset=utf-8", ByteArrayInputStream(bytes), bytes.size.toLong())
         }.apply {
             addHeader("Cache-Control", "no-store")
