@@ -10,6 +10,11 @@ import android.os.Build
 import android.os.Binder
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.Handler
+import android.os.Looper
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import java.net.Inet4Address
 import partygame.server.GameServer
 import partygame.server.PartyGameHostFactory
 
@@ -21,6 +26,47 @@ class HostService : Service() {
     var failure: String? = null
         private set
     private var wakeLock: PowerManager.WakeLock? = null
+    private val networkHandler = Handler(Looper.getMainLooper())
+    private val networkCheck = object : Runnable {
+        override fun run() {
+            val current = server
+            if (current != null) {
+                val address = localAddress()
+                if (address != null && address != current.address) {
+                    try {
+                        current.flushCheckpoint()
+                        current.shutdown()
+                        server = null
+                        startRoom(address, "Игрок 1", true)
+                        getSharedPreferences("host-recovery", MODE_PRIVATE).edit().putString("address", address).apply()
+                        failure = null
+                    } catch (error: Exception) {
+                        failure = error.message ?: "Не удалось восстановить сервер"
+                    }
+                    notifyState()
+                }
+            }
+            networkHandler.postDelayed(this, 3000)
+        }
+    }
+
+    private fun localAddress(): String? {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        for (network in manager.allNetworks) {
+            val capabilities = manager.getNetworkCapabilities(network) ?: continue
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue
+            manager.getLinkProperties(network)?.linkAddresses?.firstOrNull {
+                it.address is Inet4Address && !it.address.isLoopbackAddress
+            }?.address?.hostAddress?.let { return it }
+        }
+        return null
+    }
+
+    private fun startRoom(address: String, name: String, restore: Boolean) {
+        server = GameServer(assets, address, name, java.io.File(filesDir, "game-history-v2.json"), java.io.File(filesDir, "active-room-v2.bin"), restore, PartyGameHostFactory).also { it.launch() }
+    }
+
     private val listeners = linkedSetOf<() -> Unit>()
 
     fun observe(listener: () -> Unit) { listeners.add(listener); listener() }
@@ -42,11 +88,11 @@ class HostService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(open).setOngoing(true).build())
         if (server == null) {
             val preferences = getSharedPreferences("host-recovery", MODE_PRIVATE)
-            val address = intent?.getStringExtra("address") ?: preferences.getString("address", null)
+            val address = localAddress() ?: intent?.getStringExtra("address") ?: preferences.getString("address", null)
             if (address == null) { stopSelf(); return START_NOT_STICKY }
             failure = null
             try {
-                server = GameServer(assets, address, intent?.getStringExtra("name") ?: preferences.getString("name", "Игрок 1") ?: "Игрок 1", java.io.File(filesDir, "game-history-v2.json"), java.io.File(filesDir, "active-room-v2.bin"), intent?.getBooleanExtra("restore", false) ?: true, PartyGameHostFactory).also { it.launch() }
+                startRoom(address, intent?.getStringExtra("name") ?: preferences.getString("name", "Игрок 1") ?: "Игрок 1", intent?.getBooleanExtra("restore", false) ?: true)
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PartyGame:Host").also { it.acquire() }
                 preferences.edit().putString("address", address).putString("name", intent?.getStringExtra("name") ?: preferences.getString("name", "Игрок 1")).apply()
                 failure = null
@@ -58,11 +104,14 @@ class HostService : Service() {
                 stopSelf()
             }
         }
+        networkHandler.removeCallbacks(networkCheck)
+        if (server != null) networkHandler.postDelayed(networkCheck, 3000)
         notifyState()
         return if (server != null) START_STICKY else START_NOT_STICKY
     }
 
     fun closeRoom() {
+        networkHandler.removeCallbacks(networkCheck)
         getSharedPreferences("host-recovery", MODE_PRIVATE).edit().clear().commit()
         server?.discardRoom()
         server?.shutdown()
@@ -74,6 +123,7 @@ class HostService : Service() {
     }
 
     override fun onDestroy() {
+        networkHandler.removeCallbacks(networkCheck)
         server?.shutdown()
         server = null
         wakeLock?.let { if (it.isHeld) it.release() }
