@@ -118,6 +118,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         }
     }
 
+    fun flushCheckpoint() = synchronized(lock) { saveRoom(true) }
+
     fun discardRoom() = synchronized(lock) { persistenceEnabled = false; RoomStorage.delete(checkpointFile) }
 
     private fun saveRoom(force: Boolean) {
