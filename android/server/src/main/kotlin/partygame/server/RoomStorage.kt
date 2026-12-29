@@ -9,11 +9,23 @@ import java.io.ObjectOutputStream
 import java.io.Serializable
 
 internal object RoomStorage {
-    fun read(file: File): RoomRecord? = runCatching {
+    private fun backup(file: File) = File(file.parentFile, file.name + ".previous")
+
+    private fun readRecord(file: File): RoomRecord? = runCatching {
         ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() as? RoomRecord }
     }.getOrNull()
 
+    @Synchronized
+    fun read(file: File): RoomRecord? = readRecord(file) ?: readRecord(backup(file))
+
+    @Synchronized
     fun write(file: File, checkpoint: Serializable) {
+        val previous = readRecord(file)
+        if (previous != null) writeAtomic(backup(file), previous)
+        writeAtomic(file, checkpoint)
+    }
+
+    private fun writeAtomic(file: File, checkpoint: Serializable) {
         val atomic = AtomicFile(file)
         val output = atomic.startWrite()
         try {
@@ -36,5 +48,9 @@ internal object RoomStorage {
         }
     }
 
-    fun delete(file: File) = AtomicFile(file).delete()
+    @Synchronized
+    fun delete(file: File) {
+        AtomicFile(file).delete()
+        AtomicFile(backup(file)).delete()
+    }
 }
