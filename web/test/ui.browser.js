@@ -35,6 +35,7 @@ try {
     await page.route('**/api/command',async route=>{
       const request=route.request().postDataJSON()
       if(request.action==='join'){state.players.push({id:'guest',name:request.name,connected:true,avatar:0});state.sequence++;await route.fulfill({json:{id:'guest',token:'guest',state}})}
+      else if(request.action==='history') await route.fulfill({json:{history:[{gameId:'history-test',mode:'example',date:0,rounds:1,players:[{id:'host',name:'Запись истории',participating:true,score:10}]}]}})
       else await route.fulfill({json:{ok:true,state}})
     })
     await page.routeWebSocket(/:8081\/?$/, ws=>ws.send(JSON.stringify(state)))
@@ -46,6 +47,11 @@ try {
       await page.getByRole('heading',{name:'Лобби'}).waitFor()
     }
     await page.getByText(/нет доступных игр/i).first().waitFor()
+    if(role==='host'){
+      await page.getByRole('button',{name:'История'}).click()
+      await page.getByText('Запись истории').waitFor()
+      assert.equal(await page.evaluate(()=>localStorage.getItem('party-session:host')),null)
+    }
     assert.equal(await page.getByRole('button',{name:'Начать игру'}).count(),0)
     assert.equal(await page.getByRole('button',{name:/Выбрать игру/}).count(),0)
     assert.deepEqual(errors,[])

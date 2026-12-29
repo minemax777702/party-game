@@ -8,44 +8,27 @@ on:
 permissions:
   contents: read
 jobs:
-  refresh-lock:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/beta' && contains(github.event.head_commit.message, '[refresh-security-lock]') }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Update vulnerable pinned dependencies
-        working-directory: web
-        run: |
-          npm install --package-lock-only --ignore-scripts --save-dev --save-exact playwright@1.66.1 postcss@8.5.35
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm test
-          npm audit --audit-level=moderate
-      - name: Commit verified lockfile
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/package.json web/package-lock.json
-          git commit -m "security: update Playwright and PostCSS lockfile [security-only]"
-          git push origin HEAD:beta
   security:
-    needs: refresh-lock
-    if: ${{ always() && (needs.refresh-lock.result == 'success' || needs.refresh-lock.result == 'skipped') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ (needs.refresh-lock.result == 'success' || github.event_name == 'schedule') && 'beta' || github.ref }}
+          ref: ${{ github.event_name == 'schedule' && 'beta' || github.ref }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Audit npm dependencies
+      - name: Install, test and audit web dependencies
         working-directory: web
-        run: npm audit --audit-level=moderate
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+          npm audit --audit-level=moderate
+      - name: Test browser layouts and private history
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:ui
       - uses: actions/setup-java@v5
         if: always()
         with:
@@ -61,10 +44,10 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: JVM tests
         if: always()
-        run: gradle :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test --stacktrace
+        run: gradle -PprebuiltWeb=true :app:compileDebugKotlin :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test --stacktrace
       - name: Resolve Android dependencies
         if: always()
-        run: gradle -I scripts/security-dependencies.init.gradle :app:exportSecurityDependencies
+        run: gradle --no-configuration-cache -I scripts/security-dependencies.init.gradle :app:exportSecurityDependencies
       - name: Audit Android dependencies using OSV
         if: always()
         run: python3 scripts/audit-maven.py build/security/maven.txt
