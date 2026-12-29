@@ -31,6 +31,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private var busy = false
     private var closed = false
     private var pendingApk: File? = null
+    private var pendingRelease: Release? = null
 
     fun checkAutomatically() {
         check(false)
@@ -131,7 +132,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             }
             ui {
                 busy = false
-                result.fold(onSuccess = { pendingApk = it; if (canInstall()) install(it) },
+                result.fold(onSuccess = { pendingApk = it; pendingRelease = release; if (canInstall()) install(it) },
                     onFailure = { message("Обновление не установлено. Проверьте доступ и совпадение подписи APK. Для старой отладочной версии может потребоваться переустановка.") })
             }
         }
@@ -161,6 +162,28 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                 .setNegativeButton("Отмена", null).show()
             return
         }
+        val release = pendingRelease ?: return
+        val valid = runCatching {
+            require(file.length() == release.size)
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(32768)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            require(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == release.sha256)
+            verifyPackage(file, release.versionCode)
+        }.isSuccess
+        if (!valid) {
+            pendingApk = null
+            pendingRelease = null
+            file.delete()
+            message("Проверка обновления не пройдена. Скачайте его повторно.")
+            return
+        }
         val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", file)
         activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
@@ -186,7 +209,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private fun connect(address: String, accept: String): HttpURLConnection {
         var url = URL(address)
         repeat(5) {
-            require(url.protocol == "https")
+            require(url.protocol == "https" && url.userInfo == null && (url.port == -1 || url.port == 443) && url.host in setOf("api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"))
             val connection = url.openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10000
