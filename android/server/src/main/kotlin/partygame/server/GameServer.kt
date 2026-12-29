@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 
 class GameServer(private val assets: AssetManager, val address: String, administratorName: String, private val historyFile: File, private val checkpointFile: File, restore: Boolean = false, gameFactory: GameHostFactory) : NanoHTTPD(address, 8080) {
     private val lock = Any()
+    private val stopping = java.util.concurrent.atomic.AtomicBoolean(false)
     private val assetPattern = Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")
     private val pagePaths = setOf("/", "/tv", "/play", "/host")
     private val roomId = UUID.randomUUID().toString()
@@ -76,7 +77,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
             val origin = handshake.getFieldValue("Origin")
             if (origin != "http://$address:8080") connection.close(1008, "Invalid origin")
-            else synchronized(lock) { connection.send(state().toString()) }
+            else synchronized(lock) {
+                if (stopping.get()) connection.close(1001, "Server stopping")
+                else connection.send(state().toString())
+            }
         }
         override fun onClose(connection: WebSocket, code: Int, reason: String, remote: Boolean) = Unit
         override fun onMessage(connection: WebSocket, message: String) = Unit
@@ -85,6 +89,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     fun launch() {
+        check(!stopping.get()) { "Сервер остановлен" }
         start(SOCKET_READ_TIMEOUT, false)
         try {
             push.connectionLostTimeout = 30
@@ -95,12 +100,13 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     private fun scheduleNextTick(delayMillis: Long) {
-        if (scheduler.isShutdown) return
+        if (stopping.get() || scheduler.isShutdown) return
         try {
             scheduler.schedule({
                 var nextDelay = 1000L
                 try {
                     synchronized(lock) {
+                        if (stopping.get()) return@synchronized
                         val game = registeredGames[selectedMode]
                         val changed = game?.tick() == true
                         if (game != null) roomDirty = true
@@ -131,13 +137,28 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
 
     fun shutdown() {
+        if (!stopping.compareAndSet(false, true)) return
         scheduler.shutdownNow()
-        stop()
-        runCatching { push.stop(1000) }
-        synchronized(lock) { gameHost.close() }
+        try {
+            synchronized(lock) { runCatching { saveRoom(true) } }
+        } finally {
+            try {
+                stop()
+            } finally {
+                try {
+                    runCatching { push.stop(1000) }
+                } finally {
+                    synchronized(lock) {
+                        commandResults.clear()
+                        gameHost.close()
+                    }
+                }
+            }
+        }
     }
 
     override fun serve(session: IHTTPSession): Response {
+        if (stopping.get()) return json(JSONObject().put("error", "Сервер остановлен"), Response.Status.SERVICE_UNAVAILABLE)
         return try {
             when {
                 session.method == Method.GET && session.uri in pagePaths ->
@@ -150,7 +171,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 session.method == Method.GET && session.uri == "/api/clock" ->
                     json(JSONObject().put("serverNow", SystemClock.elapsedRealtime()).put("roomId", roomId))
                 session.method == Method.GET && session.uri == "/api/state" ->
-                    synchronized(lock) { json(state()) }
+                    synchronized(lock) {
+                        if (stopping.get()) json(JSONObject().put("error", "Сервер остановлен"), Response.Status.SERVICE_UNAVAILABLE)
+                        else json(state())
+                    }
                 session.method == Method.POST && session.uri == "/api/command" -> {
                     val origin = session.headers["origin"]
                     require(origin == null || origin == "http://$address:8080") { "Недопустимый источник" }
@@ -158,6 +182,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     require(length in 1..8192) { "Недопустимый запрос" }
                     val request = JSONObject(readUtf8Body(session.inputStream, length))
                     val result = synchronized(lock) {
+                        check(!stopping.get()) { "Сервер остановлен" }
                         if (request.optString("action") == "private") return@synchronized privateState(request)
                         val commandId = request.optString("commandId")
                         require(commandId.isEmpty() || commandId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Недопустимый идентификатор команды" }
