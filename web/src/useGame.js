@@ -20,6 +20,7 @@ export function useGame(role) {
   const key = 'party-session:' + role
   let lastSnapshotAt = -Infinity
   let latest = null
+  const retiredRooms = new Set()
   let anchor = { remaining: 0, at: 0, running: false }
   let socket, retry, poll, heartbeat, clock, watchdog
   let reconnectDelay = 1000
@@ -73,8 +74,15 @@ export function useGame(role) {
   }
 
   function apply(value) {
-    if (stopped || !acceptState(latest, value)) return
-    if (latest && latest.roomId !== value.roomId) { epoch++; offset=null; offsetRoom=null; synchronizeClock() }
+    if (stopped || retiredRooms.has(value?.roomId) || !acceptState(latest, value)) return
+    if (latest && latest.roomId !== value.roomId) {
+      retiredRooms.add(latest.roomId)
+      epoch++
+      offset = null
+      offsetRoom = null
+      personal.value = null
+      synchronizeClock()
+    }
     const now = performance.now()
     const sameRound = latest && latest.roomId === value.roomId && latest.gameId === value.gameId &&
       latest.phase === value.phase && latest.party?.stage === value.party?.stage && latest.round === value.round && latest.paused === value.paused
@@ -149,6 +157,7 @@ export function useGame(role) {
     else { pending.value = true; error.value = '' }
     const generation = epoch
     const identity = session.value
+    const roomId = latest?.roomId
     try {
       const bytes = new Uint8Array(16)
       window.crypto.getRandomValues(bytes)
@@ -158,10 +167,10 @@ export function useGame(role) {
       try {
         result = await request('/api/command', payload)
       } catch (failure) {
-        if (stopped || generation !== epoch || latest?.roomId == null ||
+        if (stopped || generation !== epoch || roomId == null ||
             (failure.name !== 'AbortError' && !(failure instanceof TypeError))) throw failure
         const current = await request('/api/clock')
-        if (current.roomId !== latest.roomId) throw failure
+        if (stopped || generation !== epoch || current.roomId !== roomId) throw failure
         result = await request('/api/command', payload)
       }
       if (stopped || generation !== epoch) return
@@ -225,8 +234,16 @@ export function useGame(role) {
     if (session.value) command('reconnect', {}, true)
   }
 
+  function resumeVisible() {
+    if (document.visibilityState === 'visible') {
+      recoverConnection()
+      synchronizeClock()
+    }
+  }
+
   onMounted(() => {
     window.addEventListener('online', recoverConnection)
+    document.addEventListener('visibilitychange', resumeVisible)
     refresh()
     synchronizeClock()
     syncTimer=setInterval(synchronizeClock,15000)
@@ -246,6 +263,7 @@ export function useGame(role) {
   onUnmounted(() => {
     stopped = true
     window.removeEventListener('online', recoverConnection)
+    document.removeEventListener('visibilitychange', resumeVisible)
     clearTimeout(retry)
     clearInterval(syncTimer)
     clearInterval(poll)
