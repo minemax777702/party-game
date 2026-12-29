@@ -3,7 +3,10 @@ import java.io.Serializable
 
 data class GameDescriptor(val id: String, val title: String, val minimum: Int, val maximum: Int, val rounds: Int? = null)
 
+const val GAME_CONTRACT_VERSION = 1
+
 interface RegisteredGame {
+    val contractVersion: Int get() = GAME_CONTRACT_VERSION
     val active: Boolean
     fun tick(): Boolean = false
     val descriptor: GameDescriptor
