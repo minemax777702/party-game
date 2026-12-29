@@ -28,15 +28,16 @@ try {
     const page=await context.newPage()
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
-    const state={type:'state',roomId:'room',gameId:'',sequence:1,phase:'LOBBY',round:0,total:0,paused:false,remaining:0,players:[...players],mode:'',games:[],party:null,code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[]}
+    const state={protocolVersion:1,type:'state',roomId:'room',gameId:'',sequence:1,phase:'LOBBY',round:0,total:0,paused:false,remaining:0,players:[...players],mode:'',games:[],party:null,code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[]}
     if(role==='host') await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
     await page.route('**/api/state',route=>route.fulfill({json:state}))
-    await page.route('**/api/clock',route=>route.fulfill({json:{roomId:'room',serverNow:0}}))
+    await page.route('**/api/clock',route=>route.fulfill({json:{protocolVersion:1,roomId:'room',serverNow:0}}))
     await page.route('**/api/command',async route=>{
       const request=route.request().postDataJSON()
-      if(request.action==='join'){state.players.push({id:'guest',name:request.name,connected:true,avatar:0});state.sequence++;await route.fulfill({json:{id:'guest',token:'guest',state}})}
-      else if(request.action==='history') await route.fulfill({json:{history:[{gameId:'history-test',mode:'example',date:0,rounds:1,players:[{id:'host',name:'Запись истории',participating:true,score:10}]}]}})
-      else await route.fulfill({json:{ok:true,state}})
+      assert.equal(request.protocolVersion,1)
+      if(request.action==='join'){state.players.push({id:'guest',name:request.name,connected:true,avatar:0});state.sequence++;await route.fulfill({json:{protocolVersion:1,id:'guest',token:'guest',state}})}
+      else if(request.action==='history') await route.fulfill({json:{protocolVersion:1,history:[{gameId:'history-test',mode:'example',date:0,rounds:1,players:[{id:'host',name:'Запись истории',participating:true,score:10}]}]}})
+      else await route.fulfill({json:{protocolVersion:1,ok:true,state}})
     })
     await page.routeWebSocket(/:8081\/?$/, ws=>ws.send(JSON.stringify(state)))
     await page.goto(origin+'/'+role+'?code=4827')
