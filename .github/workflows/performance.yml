@@ -1,20 +1,30 @@
 name: Android performance
 on:
   workflow_dispatch:
+    inputs:
+      duration:
+        description: Benchmark duration
+        type: choice
+        options: ['5 minutes', '30 minutes', '2 hours']
+        default: '5 minutes'
   push:
     branches: [beta]
     paths:
       - 'scripts/performance.sh'
       - 'scripts/load-test.py'
       - 'scripts/websocket-test.py'
+      - 'scripts/command-test.py'
       - 'scripts/check-performance.py'
       - '.github/workflows/performance.yml'
+concurrency:
+  group: performance-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   performance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 160
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -38,6 +48,15 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Configure benchmark duration
+        env:
+          DURATION: ${{ inputs.duration }}
+        run: |
+          case "$DURATION" in
+            '30 minutes') echo 'PERFORMANCE_SAMPLES=360' >> "$GITHUB_ENV" ;;
+            '2 hours') echo 'PERFORMANCE_SAMPLES=1440' >> "$GITHUB_ENV" ;;
+            *) echo 'PERFORMANCE_SAMPLES=60' >> "$GITHUB_ENV" ;;
+          esac
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
