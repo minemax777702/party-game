@@ -11,7 +11,11 @@ on:
     branches: [beta]
     paths:
       - 'scripts/performance.sh'
-      - 'android/server/**'
+      - 'android/**'
+      - 'web/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
       - 'scripts/load-test.py'
       - 'scripts/websocket-test.py'
       - 'scripts/command-test.py'
