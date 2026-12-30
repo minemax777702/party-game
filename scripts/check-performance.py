@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 directory = Path(sys.argv[1])
-samples = sorted(directory.glob("room-*.txt"), key=lambda path: int(path.stem.split("-")[-1]))
+samples = sorted((path for path in directory.glob("room-*.txt") if re.fullmatch(r"room-\d+\.txt", path.name)), key=lambda path: int(path.stem.split("-")[-1]))
 if len(samples) < 2:
     raise SystemExit("Insufficient memory samples")
 pids = []
