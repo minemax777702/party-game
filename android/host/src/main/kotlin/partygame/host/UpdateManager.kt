@@ -28,6 +28,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private val directory = File(activity.cacheDir, "updates")
     private val api = "https://api.github.com/repos/minemax777702/party-game"
     private val browser = "https://github.com/minemax777702/party-game/releases"
+    private val preferences = activity.getSharedPreferences("update_settings", 0)
     private var busy = false
     @Volatile private var closed = false
     private var pendingApk: File? = null
@@ -39,8 +40,19 @@ internal class UpdateManager(private val activity: Activity, private val canInst
 
     fun checkManually() {
         if (busy || !canInstall()) return
-        pendingApk?.takeIf { it.isFile }?.let { install(it); return }
-        check(true)
+        val channels = arrayOf("Stable", "Beta")
+        val selected = if (preferences.getBoolean("beta", true)) 1 else 0
+        AlertDialog.Builder(activity).setTitle("Канал обновлений")
+            .setSingleChoiceItems(channels, selected) { dialog, index ->
+                dialog.dismiss()
+                if (index != selected) {
+                    preferences.edit().putBoolean("beta", index == 1).apply()
+                    pendingApk?.delete()
+                    pendingApk = null
+                    pendingRelease = null
+                }
+                pendingApk?.takeIf { it.isFile }?.let { install(it) } ?: check(true)
+            }.setNegativeButton("Отмена", null).show()
     }
 
     private fun check(manual: Boolean) {
@@ -67,12 +79,14 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     }
 
     private fun latest(): Release {
-        val releases = JSONArray(read("$api/releases?per_page=30", "application/vnd.github+json", 2_000_000))
+        val beta = preferences.getBoolean("beta", true)
+        val releases = if (beta) JSONArray(read("$api/releases?per_page=30", "application/vnd.github+json", 2_000_000))
+            else JSONArray().put(JSONObject(read("$api/releases/latest", "application/vnd.github+json", 2_000_000)))
         var newest: Release? = null
         for (index in 0 until releases.length()) {
             val item = releases.getJSONObject(index)
             val tag = item.optString("tag_name")
-            if (item.optBoolean("draft") || !tag.matches(Regex("beta-[0-9]{1,10}"))) continue
+            if (item.optBoolean("draft") || item.optBoolean("prerelease") != beta || !tag.matches(Regex(if (beta) "beta-[0-9]{1,10}" else "stable-[0-9]{1,10}"))) continue
             val assets = item.getJSONArray("assets")
             var metadataUrl = ""
             var apkUrl = ""
@@ -92,8 +106,8 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                 release.versionName.length in 1..80 && release.sha256.matches(Regex("[a-f0-9]{64}")) &&
                 release.size in 1..100_000_000)
             if (newest == null || release.versionCode > newest.versionCode) newest = release
-            // Releases are published in descending run order by a serialized workflow.
-            break
+            // Select by build version rather than publication time.
+            if (!beta) break
         }
         return newest ?: error("No update")
     }
