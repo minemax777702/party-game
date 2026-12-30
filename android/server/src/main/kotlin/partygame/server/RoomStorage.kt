@@ -9,10 +9,20 @@ import java.io.ObjectOutputStream
 import java.io.Serializable
 
 internal object RoomStorage {
+    private const val FORMAT_VERSION = 1
+    private data class Envelope(val version: Int, val record: RoomRecord) : Serializable {
+        private companion object { const val serialVersionUID = 1L }
+    }
     private fun backup(file: File) = File(file.parentFile, file.name + ".previous")
 
     private fun readRecord(file: File): RoomRecord? = runCatching {
-        ObjectInputStream(AtomicFile(file).openRead()).use { it.readObject() as? RoomRecord }
+        ObjectInputStream(AtomicFile(file).openRead()).use {
+            when (val value = it.readObject()) {
+                is RoomRecord -> value
+                is Envelope -> value.record.takeIf { value.version == FORMAT_VERSION }
+                else -> null
+            }
+        }
     }.getOrNull()
 
     @Synchronized
@@ -20,9 +30,10 @@ internal object RoomStorage {
 
     @Synchronized
     fun write(file: File, checkpoint: Serializable) {
+        require(checkpoint is RoomRecord) { "Неизвестный формат комнаты" }
         val previous = readRecord(file)
-        if (previous != null) writeAtomic(backup(file), previous)
-        writeAtomic(file, checkpoint)
+        if (previous != null) writeAtomic(backup(file), Envelope(FORMAT_VERSION, previous))
+        writeAtomic(file, Envelope(FORMAT_VERSION, checkpoint))
     }
 
     private fun writeAtomic(file: File, checkpoint: Serializable) {
