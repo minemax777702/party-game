@@ -1,6 +1,12 @@
 name: Android performance
 on:
   workflow_dispatch:
+  push:
+    branches: [beta]
+    paths:
+      - 'scripts/performance.sh'
+      - 'scripts/load-test.py'
+      - '.github/workflows/performance.yml'
 permissions:
   contents: read
 jobs:
