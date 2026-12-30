@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+import concurrent.futures
+import json
+import shlex
+import statistics
+import subprocess
+import sys
+import time
+import uuid
+
+address = sys.argv[1]
+origin = f"http://{address}:8080"
+
+def request(payload=None):
+    body = json.dumps(payload, ensure_ascii=True) if payload is not None else ""
+    headers = [f"Host: {address}:8080", "Connection: close"]
+    if payload is not None:
+        headers += [f"Origin: {origin}", "Content-Type: application/json",
+                    f"Content-Length: {len(body.encode())}"]
+    method = "POST /api/command" if payload is not None else "GET /api/state"
+    raw_request = method + " HTTP/1.1\r\n" + "\r\n".join(headers) + "\r\n\r\n" + body
+    shell = f"printf %s {shlex.quote(raw_request)} | toybox nc -w 4 {shlex.quote(address)} 8080"
+    raw = subprocess.check_output(["adb", "shell", shell], timeout=8)
+    head, body = raw.split(b"\r\n\r\n", 1)
+    if b" 200 " not in head.splitlines()[0]:
+        raise RuntimeError(head.splitlines()[0].decode())
+    result = json.loads(body)
+    if result.get("protocolVersion") != 1:
+        raise RuntimeError("Protocol mismatch")
+    return result
+
+def command(action, **fields):
+    return request(dict(action=action, protocolVersion=1, commandId=uuid.uuid4().hex, **fields))
+
+def main():
+    initial = request()
+    sessions = []
+    timings = []
+    try:
+        for index in range(4):
+            joined = command("join", code=initial["code"], name=f"LoadPlayer{index}", avatar=index)
+            sessions.append({key: joined[key] for key in ("id", "token")})
+        def reconnect(identity):
+            payload = dict(action="reconnect", protocolVersion=1, commandId=uuid.uuid4().hex, **identity)
+            start = time.monotonic()
+            for _ in range(2):
+                result = request(payload)
+                if result.get("ok") is not True or result["state"]["roomId"] != initial["roomId"]:
+                    raise RuntimeError("Reconnect failed")
+            return (time.monotonic() - start) * 500
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+            for _ in range(5):
+                timings.extend(executor.map(reconnect, sessions))
+        print(json.dumps({"players": len(sessions), "reconnect_requests": len(timings)*2,
+                          "median_pair_average_ms": statistics.median(timings)}))
+    finally:
+        for identity in sessions:
+            command("leave", **identity)
+
+if __name__ == "__main__":
+    main()
