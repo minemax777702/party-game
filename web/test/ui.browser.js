@@ -23,7 +23,7 @@ const players=[{id:'host',name:'Администратор',host:true,connected:
 let browser
 try {
   browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined})
-  for(const [role,width,height] of [['tv',1280,720],['tv',1920,1080],['host',360,800],['play',390,844]]){
+  for(const [role,width,height] of [['tv',1024,768],['tv',1280,720],['tv',1366,768],['tv',1920,1080],['tv',3840,2160],['host',320,640],['host',360,800],['play',320,640],['play',390,844],['play',768,1024]]){
     const context=await browser.newContext({viewport:{width,height}})
     const page=await context.newPage()
     const errors=[]
@@ -42,6 +42,14 @@ try {
     await page.routeWebSocket(/:8081\/?$/, ws=>ws.send(JSON.stringify(state)))
     await page.goto(origin+'/'+role+'?code=4827')
     await page.waitForFunction(()=>document.querySelector('.connection.connected')!==null)
+    if(role==='tv'){
+      await page.keyboard.press('ArrowRight')
+      assert.equal(await page.getByRole('button',{name:'Полноэкранный режим'}).evaluate(button=>button===document.activeElement),true)
+      const bounds=await page.locator('.television').boundingBox()
+      assert.ok(bounds.x>=-1 && bounds.y>=-1 && bounds.x+bounds.width<=width+1 && bounds.y+bounds.height<=height+1)
+    }else{
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    }
     if(role==='play'){
       await page.getByPlaceholder('Например, Алексей').fill('Гость')
       await page.getByRole('button',{name:'Подключиться'}).click()
