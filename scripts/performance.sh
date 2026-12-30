@@ -65,16 +65,36 @@ address=""
 # Server binds to the Wi-Fi address, not loopback; execute HTTP through emulator shell.
 for attempt in $(seq 1 60); do
   address=$(adb shell ip -4 addr show wlan0 | tr -d '\r' | awk '/inet / {split($2,a,"/");print a[1];exit}')
+  if (( attempt == 10 || attempt == 30 )); then
+    adb shell uiautomator dump /sdcard/party-window.xml >/dev/null || true
+    adb pull /sdcard/party-window.xml performance-results/window.xml >/dev/null
+    retry_coordinates=$(python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+for node in ET.parse("performance-results/window.xml").iter("node"):
+    if node.get("package") == "partygame.host" and node.get("enabled") == "true" and node.get("text") == "Создать комнату":
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        if x2 > x1 and y2 > y1:
+            print((x1+x2)//2, (y1+y2)//2)
+            break
+PY
+)
+    if [[ -n "$retry_coordinates" ]]; then adb shell input tap $retry_coordinates; fi
+  fi
   if [[ -z "$address" ]]; then sleep 1; continue; fi
   if adb shell "printf 'GET /api/state HTTP/1.1\\r\\nHost: $address:8080\\r\\nConnection: close\\r\\n\\r\\n' | toybox nc -w 2 $address 8080" > performance-results/room-state.txt && grep -q '"protocolVersion":1' performance-results/room-state.txt; then break; fi
   sleep 1
 done
 if ! grep -q '"protocolVersion":1' performance-results/room-state.txt; then
   adb shell dumpsys activity services partygame.host > performance-results/services.txt
+  adb shell ip -4 addr show > performance-results/interfaces.txt
+  adb shell dumpsys connectivity > performance-results/connectivity.txt
   adb logcat -d > performance-results/startup-logcat.txt
   adb exec-out screencap -p > performance-results/startup-failure.png
   adb shell uiautomator dump /sdcard/party-window.xml >/dev/null || true
   adb pull /sdcard/party-window.xml performance-results/failure-window.xml || true
+  python3 -c 'import xml.etree.ElementTree as ET; print([(n.get("class"), n.get("text")) for n in ET.parse("performance-results/failure-window.xml").iter("node")])' >&2 || true
+  grep -Ei "partygame|BindException|FATAL EXCEPTION" performance-results/startup-logcat.txt | tail -80 >&2 || true
   exit 1
 fi
 adb logcat -c
