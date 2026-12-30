@@ -95,9 +95,16 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         override fun onOpen(connection: WebSocket, handshake: ClientHandshake) {
             val origin = handshake.getFieldValue("Origin")
             val peer = connection.remoteSocketAddress?.address?.hostAddress
-            if (origin != expectedOrigin || handshake.getFieldValue("Host") != "$address:8081" ||
-                handshake.resourceDescriptor != "/" || peer == null || !socketLimits.allow(peer) ||
-                connections.size > 64) connection.close(1008, "Connection rejected")
+            val rejection = when {
+                origin != expectedOrigin -> "Origin rejected"
+                handshake.getFieldValue("Host") != "$address:8081" -> "Host rejected"
+                handshake.resourceDescriptor != "/" -> "Path rejected"
+                peer == null -> "Peer unavailable"
+                !socketLimits.allow(peer) -> "Connection rate exceeded"
+                connections.size > 64 -> "Connection capacity exceeded"
+                else -> null
+            }
+            if (rejection != null) connection.close(1008, rejection)
             else synchronized(lock) {
                 if (stopping.get()) connection.close(1001, "Server stopping")
                 else {
