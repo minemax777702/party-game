@@ -25,8 +25,6 @@ PY
 adb shell input tap $coordinates
 address=$(adb shell ip -4 addr show wlan0 | tr -d '\r' | awk '/inet / {split($2,a,"/");print a[1];exit}')
 [[ -n "$address" ]]
-adb forward tcp:8080 tcp:8080 >/dev/null
-trap 'adb forward --remove tcp:8080 >/dev/null || true' EXIT
 # Server binds to the Wi-Fi address, not loopback; execute HTTP through emulator shell.
 for attempt in $(seq 1 20); do
   if adb shell "printf 'GET /api/state HTTP/1.1\\r\\nHost: $address:8080\\r\\nConnection: close\\r\\n\\r\\n' | toybox nc -w 2 $address 8080" > performance-results/room-state.txt && grep -q '"protocolVersion":1' performance-results/room-state.txt; then break; fi
@@ -34,6 +32,8 @@ for attempt in $(seq 1 20); do
 done
 grep -q '"protocolVersion":1' performance-results/room-state.txt
 adb shell dumpsys batterystats partygame.host > performance-results/battery-before.txt
+python3 scripts/load-test.py "http://$address:8080" --adb --requests 100 --workers 8 > performance-results/load.json &
+load_pid=$!
 for sample in $(seq 1 "$samples"); do
   {
     date -u +%FT%TZ
@@ -44,5 +44,6 @@ for sample in $(seq 1 "$samples"); do
   } > "performance-results/room-${sample}.txt"
   sleep "$interval"
 done
+wait "$load_pid"
 adb shell dumpsys batterystats partygame.host > performance-results/battery-after.txt
 adb logcat -d -s AndroidRuntime:E > performance-results/android-errors.txt
