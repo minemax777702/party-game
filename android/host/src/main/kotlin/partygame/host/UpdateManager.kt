@@ -34,6 +34,31 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private var pendingApk: File? = null
     private var pendingRelease: Release? = null
 
+    private fun clearPending() {
+        pendingApk?.delete()
+        pendingApk = null
+        pendingRelease = null
+        preferences.edit().remove("pending_version").remove("pending_name").remove("pending_sha256")
+            .remove("pending_size").remove("pending_url").apply()
+    }
+
+    init {
+        val file = File(directory, "party-game.apk")
+        val saved = runCatching {
+            Release(preferences.getLong("pending_version", 0), preferences.getString("pending_name", "")!!,
+                preferences.getString("pending_sha256", "")!!, preferences.getLong("pending_size", 0),
+                preferences.getString("pending_url", "")!!)
+        }.getOrNull()
+        if (saved != null && saved.versionCode > installedVersion() && file.isFile && file.length() == saved.size &&
+            saved.sha256.matches(Regex("[a-f0-9]{64}"))) {
+            pendingApk = file
+            pendingRelease = saved
+        } else {
+            file.delete()
+            clearPending()
+        }
+    }
+
     fun checkAutomatically() {
         check(false)
     }
@@ -47,9 +72,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                 dialog.dismiss()
                 if (index != selected) {
                     preferences.edit().putBoolean("beta", index == 1).apply()
-                    pendingApk?.delete()
-                    pendingApk = null
-                    pendingRelease = null
+                    clearPending()
                 }
                 pendingApk?.takeIf { it.isFile }?.let { install(it) } ?: check(true)
             }.setNegativeButton("Отмена", null).show()
@@ -149,7 +172,14 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             }
             ui {
                 busy = false
-                result.fold(onSuccess = { pendingApk = it; pendingRelease = release; if (canInstall()) install(it) },
+                result.fold(onSuccess = {
+                    pendingApk = it
+                    pendingRelease = release
+                    preferences.edit().putLong("pending_version", release.versionCode).putString("pending_name", release.versionName)
+                        .putString("pending_sha256", release.sha256).putLong("pending_size", release.size)
+                        .putString("pending_url", release.apkUrl).apply()
+                    if (canInstall()) install(it)
+                },
                     onFailure = { message("Обновление не установлено. Проверьте доступ и совпадение подписи APK. Для старой отладочной версии может потребоваться переустановка.") })
             }
         }
@@ -199,14 +229,14 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             ui {
                 busy = false
                 if (!valid) {
-                    pendingApk = null
-                    pendingRelease = null
-                    file.delete()
+                    clearPending()
                     message("Проверка обновления не пройдена. Скачайте его повторно.")
                 } else if (canInstall()) {
                     val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", file)
-                    activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    runCatching {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    }.onFailure { message("Не удалось открыть установщик. Повторите проверку обновлений.") }
                 }
             }
         }
