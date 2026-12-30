@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p performance-results
-samples="${PERFORMANCE_SAMPLES:-12}"
+samples="${PERFORMANCE_SAMPLES:-60}"
 interval="${PERFORMANCE_INTERVAL:-5}"
 [[ "$samples" =~ ^[1-9][0-9]*$ && "$interval" =~ ^[1-9][0-9]*$ ]]
 adb install -r android/host/build/outputs/apk/debug/*.apk
-adb shell am force-stop partygame.host
-adb shell am start -W -n partygame.host/.MainActivity > performance-results/startup.txt
 adb shell wm size 1080x1920
 adb shell wm density 320
 adb shell pm grant partygame.host android.permission.POST_NOTIFICATIONS || true
@@ -51,6 +49,7 @@ for attempt in $(seq 1 20); do
   sleep 1
 done
 grep -q '"protocolVersion":1' performance-results/room-state.txt
+adb logcat -c
 adb shell dumpsys batterystats partygame.host > performance-results/battery-before.txt
 python3 scripts/load-test.py "http://$address:8080" --adb --requests 100 --workers 8 > performance-results/load.json &
 load_pid=$!
@@ -67,3 +66,4 @@ done
 wait "$load_pid"
 adb shell dumpsys batterystats partygame.host > performance-results/battery-after.txt
 adb logcat -d -s AndroidRuntime:E > performance-results/android-errors.txt
+python3 scripts/check-performance.py performance-results
