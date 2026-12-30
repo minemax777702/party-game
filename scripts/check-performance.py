@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 import json
+import os
+import math
 import re
 import sys
 from pathlib import Path
 
 directory = Path(sys.argv[1])
 samples = sorted((path for path in directory.glob("room-*.txt") if re.fullmatch(r"room-\d+\.txt", path.name)), key=lambda path: int(path.stem.split("-")[-1]))
-if len(samples) < 2:
-    raise SystemExit("Insufficient memory samples")
+if len(samples) != int(os.environ.get("PERFORMANCE_SAMPLES", "60")):
+    raise SystemExit("Unexpected memory sample count")
 pids = []
 memory = []
 for sample in samples:
@@ -32,6 +34,8 @@ if load["p95_ms"] is None or load["p95_ms"] > 2000:
 if "FATAL EXCEPTION" in (directory / "android-errors.txt").read_text():
     errors.append("Android runtime crash detected")
 periodic = [json.loads(path.read_text()) for path in sorted(directory.glob("load-periodic-*.json"))]
+if len(periodic) != max(0, len(samples)//12 - 1):
+    errors.append("Periodic workload samples missing")
 for index, result in enumerate(periodic, 1):
     if result["success"] != result["requests"] or result["failures"]:
         errors.append(f"Periodic HTTP workload {index} failed")
@@ -43,7 +47,16 @@ if not websocket["room_preserved"] or websocket["connections"] != 16:
     errors.append("WebSocket reconnect regression")
 if commands["players"] != 4 or commands["reconnect_requests"] != 40:
     errors.append("Command workload incomplete")
-summary = {"periodic_load": periodic, "websocket": websocket, "commands": commands,
+network = json.loads((directory / "network-recovery.json").read_text())
+browser = json.loads((directory / "browser.json").read_text())
+if not network["invitation_preserved"] or network["recovery_seconds"] > 60:
+    errors.append("Network recovery regression")
+if not browser["tv_rendered"] or not browser["connected"]:
+    errors.append("Browser integration regression")
+latency = commands["median_pair_average_ms"]
+if not math.isfinite(latency) or latency > 2000 or latency < 0:
+    errors.append("Command latency regression")
+summary = {"network": network, "browser": browser, "periodic_load": periodic, "websocket": websocket, "commands": commands,
            "samples": len(samples), "peak_pss_kib": max(memory),
            "initial_pss_kib": memory[0], "final_pss_kib": memory[-1],
            "load": load, "errors": errors}
