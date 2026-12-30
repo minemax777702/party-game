@@ -5,7 +5,8 @@ data class GameDescriptor(val id: String, val title: String, val minimum: Int, v
 
 const val GAME_CONTRACT_VERSION = 1
 
-interface RegisteredGame {
+interface RegisteredGame : AutoCloseable {
+    override fun close() = Unit
     val contractVersion: Int get() = GAME_CONTRACT_VERSION
     val active: Boolean
     fun tick(): Boolean = false
