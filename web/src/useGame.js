@@ -102,6 +102,7 @@ export function useGame(role) {
     // Suppress tiny backwards timer jumps due to network latency.
     const predicted = remainingAt(anchor, now)
     const adjusted = running ? Math.max(0,reported-latency) : reported
+    if (running && !anchor.running) synchronizeClock()
     const corrected = sameRound && running && Math.abs(adjusted - predicted) < 350
       ? Math.min(adjusted, predicted) : adjusted
     anchor = { remaining: corrected, at: now, running }
@@ -272,7 +273,9 @@ export function useGame(role) {
     document.addEventListener('visibilitychange', resumeVisible)
     refresh()
     synchronizeClock()
-    syncTimer=setInterval(synchronizeClock,15000)
+    syncTimer=setInterval(() => {
+      if (document.visibilityState !== 'hidden' && anchor.running && online.value) synchronizeClock()
+    },15000)
     connect()
     clock = setInterval(() => { if (anchor.running && document.visibilityState !== 'hidden') updateClock() }, 100)
     watchdog = setInterval(() => {
