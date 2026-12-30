@@ -145,12 +145,14 @@ def state(name):
 before = state("room-state.txt")
 after = state("recovered-state.txt")
 preserved = before["code"] == after["code"]
+players_preserved = {p["id"] for p in before["players"]} == {p["id"] for p in after["players"]}
 result = {"recovery_seconds": int(sys.argv[1]), "invitation_preserved": preserved,
+          "players_preserved": players_preserved,
           "same_room_id": before["roomId"] == after["roomId"]}
 (directory / "network-recovery.json").write_text(json.dumps(result, indent=2))
 print(json.dumps(result))
-if not preserved:
-    raise SystemExit("Room invitation changed after Wi-Fi recovery")
+if not preserved or not players_preserved:
+    raise SystemExit("Room invitation or player identities changed after Wi-Fi recovery")
 PYTHON
 # Open the real TV web client in the emulator browser, not a mocked API.
 adb shell am start -W -a android.intent.action.VIEW -d "http://$address:8080/" > performance-results/browser-startup.txt
@@ -162,7 +164,7 @@ for attempt in $(seq 1 30); do
 import xml.etree.ElementTree as ET
 nodes = list(ET.parse("performance-results/browser-window.xml").iter("node"))
 texts = {node.get("text", "").strip() for node in nodes}
-raise SystemExit(0 if "Игровая комната" in texts and "В сети" in texts else 1)
+raise SystemExit(0 if any(text.rstrip(".").strip() == "Игровая комната" for text in texts) and "В сети" in texts else 1)
 PYTHON
     then
       browser_ready=true
@@ -172,7 +174,11 @@ PYTHON
   sleep 2
 done
 adb exec-out screencap -p > performance-results/browser.png
-[[ "$browser_ready" == true ]]
+if [[ "$browser_ready" != true ]]; then
+  cat performance-results/browser-startup.txt >&2
+  python3 -c 'import xml.etree.ElementTree as ET; print([(n.get("package"), n.get("text"), n.get("content-desc")) for n in ET.parse("performance-results/browser-window.xml").iter("node")])' >&2 || true
+  exit 1
+fi
 printf '{"tv_rendered":true,"connected":true}\n' > performance-results/browser.json
 adb logcat -d -s AndroidRuntime:E > performance-results/android-errors.txt
 python3 scripts/check-performance.py performance-results
