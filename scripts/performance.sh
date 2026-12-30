@@ -94,6 +94,8 @@ done
 wait "$load_pid"
 python3 scripts/websocket-test.py "$address" > performance-results/websocket.json
 cat performance-results/websocket.json
+python3 scripts/command-test.py "$address" > performance-results/commands.json
+cat performance-results/commands.json
 adb shell dumpsys batterystats partygame.host > performance-results/battery-after.txt
 adb logcat -d -s AndroidRuntime:E > performance-results/android-errors.txt
 python3 scripts/check-performance.py performance-results
