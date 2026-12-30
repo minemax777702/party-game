@@ -25,12 +25,14 @@ try {
   browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined})
   for(const [role,width,height] of [['tv',1024,768],['tv',1280,720],['tv',1366,768],['tv',1920,1080],['tv',3840,2160],['host',320,640],['host',360,800],['play',320,640],['play',390,844],['play',768,1024]]){
     const context=await browser.newContext({viewport:{width,height}})
+    await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
     const page=await context.newPage()
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
     const state={protocolVersion:1,type:'state',roomId:'room',gameId:'',sequence:1,phase:'LOBBY',round:0,total:0,paused:false,remaining:0,players:[...players],mode:'',games:[],party:null,code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[]}
     if(role==='host') await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
-    await page.route('**/api/state',route=>route.fulfill({json:state}))
+    let disconnected=false
+    await page.route('**/api/state',route=>disconnected ? route.abort() : route.fulfill({json:state}))
     await page.route('**/api/clock',route=>route.fulfill({json:{protocolVersion:1,roomId:'room',serverNow:0}}))
     await page.route('**/api/command',async route=>{
       const request=route.request().postDataJSON()
@@ -39,7 +41,7 @@ try {
       else if(request.action==='history') await route.fulfill({json:{protocolVersion:1,history:[{gameId:'history-test',mode:'example',date:0,rounds:1,players:[{id:'host',name:'Запись истории',participating:true,score:10}]}]}})
       else await route.fulfill({json:{protocolVersion:1,ok:true,state}})
     })
-    await page.routeWebSocket(/:8081\/?$/, ws=>ws.send(JSON.stringify(state)))
+    await page.routeWebSocket(/:8081\/?$/, ws=>{ if(disconnected) ws.close(); else ws.send(JSON.stringify(state)) })
     await page.goto(origin+'/'+role+'?code=4827')
     await page.waitForFunction(()=>document.querySelector('.connection.connected')!==null)
     if(role==='tv'){
@@ -63,6 +65,15 @@ try {
     }
     assert.equal(await page.getByRole('button',{name:'Начать игру'}).count(),0)
     assert.equal(await page.getByRole('button',{name:/Выбрать игру/}).count(),0)
+    if(role==='tv' && width===1280){
+      disconnected=true
+      await page.getByText('Связь потеряна. Восстанавливаем соединение…').waitFor({timeout:15000})
+      disconnected=false
+      state.sequence++
+      await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+      await page.waitForFunction(()=>document.querySelector('.connection.connected')!==null)
+      assert.equal(await page.locator('.connection-warning').count(),0)
+    }
     assert.deepEqual(errors,[])
     await page.screenshot({path:'test-output/'+role+'-'+width+'.png'})
     await context.close()
