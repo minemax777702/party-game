@@ -31,7 +31,20 @@ if load["p95_ms"] is None or load["p95_ms"] > 2000:
     errors.append("ADB-inclusive p95 exceeds 2000 ms")
 if "FATAL EXCEPTION" in (directory / "android-errors.txt").read_text():
     errors.append("Android runtime crash detected")
-summary = {"samples": len(samples), "peak_pss_kib": max(memory),
+periodic = [json.loads(path.read_text()) for path in sorted(directory.glob("load-periodic-*.json"))]
+for index, result in enumerate(periodic, 1):
+    if result["success"] != result["requests"] or result["failures"]:
+        errors.append(f"Periodic HTTP workload {index} failed")
+    if result["p95_ms"] is None or result["p95_ms"] > 2000:
+        errors.append(f"Periodic HTTP workload {index} exceeded latency budget")
+websocket = json.loads((directory / "websocket.json").read_text())
+commands = json.loads((directory / "commands.json").read_text())
+if not websocket["room_preserved"] or websocket["connections"] != 16:
+    errors.append("WebSocket reconnect regression")
+if commands["players"] != 4 or commands["reconnect_requests"] != 40:
+    errors.append("Command workload incomplete")
+summary = {"periodic_load": periodic, "websocket": websocket, "commands": commands,
+           "samples": len(samples), "peak_pss_kib": max(memory),
            "initial_pss_kib": memory[0], "final_pss_kib": memory[-1],
            "load": load, "errors": errors}
 (directory / "summary.json").write_text(json.dumps(summary, indent=2))
