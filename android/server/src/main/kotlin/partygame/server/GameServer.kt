@@ -97,7 +97,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             val peer = connection.remoteSocketAddress?.address?.hostAddress
             val rejection = when {
                 origin != expectedOrigin -> "Origin rejected"
-                handshake.getFieldValue("Host") != "$address:8081" -> "Host rejected"
+                handshake.getFieldValue("Host") != "${this@GameServer.address}:8081" -> "Host rejected"
                 handshake.resourceDescriptor != "/" -> "Path rejected"
                 peer == null -> "Peer unavailable"
                 !socketLimits.allow(peer) -> "Connection rate exceeded"
