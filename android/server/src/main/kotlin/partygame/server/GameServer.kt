@@ -140,10 +140,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                     synchronized(lock) {
                         if (stopping.get()) return@synchronized
                         val game = registeredGames[selectedMode]
-                        val changed = game?.tick() == true
-                        if (game != null) roomDirty = true
+                        val activeGame = game?.takeIf { it.active }
+                        val changed = activeGame?.tick() == true
+                        if (activeGame != null) roomDirty = true
                         if (changed || SystemClock.elapsedRealtime() - lastPublish >= 1000) publish()
-                        if (game != null) nextDelay = 50L
+                        if (activeGame != null) nextDelay = 50L
                     }
                 } catch (_: Exception) {
                     nextDelay = 50L
