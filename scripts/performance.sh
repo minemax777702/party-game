@@ -100,5 +100,37 @@ cat performance-results/websocket.json
 python3 scripts/command-test.py "$address" > performance-results/commands.json
 cat performance-results/commands.json
 adb shell dumpsys batterystats partygame.host > performance-results/battery-after.txt
+# Exercise a real Wi-Fi interruption on the emulator, without changing room data.
+adb shell svc wifi disable
+sleep 5
+adb shell svc wifi enable
+recovery_started=$SECONDS
+recovered=false
+for attempt in $(seq 1 60); do
+  address=$(adb shell ip -4 addr show wlan0 | tr -d '\r' | awk '/inet / {split($2,a,"/");print a[1];exit}')
+  if [[ -n "$address" ]] && adb shell "printf 'GET /api/state HTTP/1.1\\r\\nHost: $address:8080\\r\\nConnection: close\\r\\n\\r\\n' | toybox nc -w 2 $address 8080" > performance-results/recovered-state.txt && grep -q '"protocolVersion":1' performance-results/recovered-state.txt; then
+    recovered=true
+    break
+  fi
+  sleep 1
+done
+[[ "$recovered" == true ]]
+python3 - "$((SECONDS-recovery_started))" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+directory = Path("performance-results")
+def state(name):
+    return json.loads((directory / name).read_bytes().split(b"\r\n\r\n", 1)[1])
+before = state("room-state.txt")
+after = state("recovered-state.txt")
+preserved = before["code"] == after["code"]
+result = {"recovery_seconds": int(sys.argv[1]), "invitation_preserved": preserved,
+          "same_room_id": before["roomId"] == after["roomId"]}
+(directory / "network-recovery.json").write_text(json.dumps(result, indent=2))
+print(json.dumps(result))
+if not preserved:
+    raise SystemExit("Room invitation changed after Wi-Fi recovery")
+PYTHON
 adb logcat -d -s AndroidRuntime:E > performance-results/android-errors.txt
 python3 scripts/check-performance.py performance-results
