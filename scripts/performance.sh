@@ -7,21 +7,41 @@ interval="${PERFORMANCE_INTERVAL:-5}"
 adb install -r android/host/build/outputs/apk/debug/*.apk
 adb shell am force-stop partygame.host
 adb shell am start -W -n partygame.host/.MainActivity > performance-results/startup.txt
-sleep 10
-adb shell uiautomator dump /sdcard/party-window.xml >/dev/null
-adb pull /sdcard/party-window.xml performance-results/window.xml >/dev/null
-coordinates=$(python3 - <<'PY'
+adb shell wm size 1080x1920
+adb shell wm density 320
+adb shell pm grant partygame.host android.permission.POST_NOTIFICATIONS || true
+adb shell am force-stop partygame.host
+adb shell am start -W -n partygame.host/.MainActivity > performance-results/startup.txt
+find_control() {
+  local target="$1"
+  for attempt in $(seq 1 15); do
+    adb shell uiautomator dump /sdcard/party-window.xml >/dev/null || continue
+    adb pull /sdcard/party-window.xml performance-results/window.xml >/dev/null
+    if python3 - "$target" <<'PY'
 import re
+import sys
 import xml.etree.ElementTree as ET
 for node in ET.parse("performance-results/window.xml").iter("node"):
-    if node.get("text") == "Создать комнату" and node.get("enabled") == "true":
+    if node.get("enabled") != "true" or node.get("package") != "partygame.host":
+        continue
+    if (sys.argv[1] == "name" and node.get("class") == "android.widget.EditText") or node.get("text") == sys.argv[1]:
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
-        print((x1+x2)//2, (y1+y2)//2)
-        break
-else:
-    raise SystemExit("Create room button not found")
+        if x2 > x1 and y2 > y1:
+            print((x1+x2)//2, (y1+y2)//2)
+            sys.exit(0)
+sys.exit(1)
 PY
-)
+    then return 0; fi
+    sleep 2
+  done
+  adb exec-out screencap -p > performance-results/window.png
+  return 1
+}
+coordinates=$(find_control name)
+adb shell input tap $coordinates
+adb shell input text PerformanceHost
+adb shell input keyevent 4
+coordinates=$(find_control "Создать комнату")
 adb shell input tap $coordinates
 address=$(adb shell ip -4 addr show wlan0 | tr -d '\r' | awk '/inet / {split($2,a,"/");print a[1];exit}')
 [[ -n "$address" ]]
