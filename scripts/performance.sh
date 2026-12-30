@@ -15,6 +15,22 @@ find_control() {
   for attempt in $(seq 1 15); do
     adb shell uiautomator dump /sdcard/party-window.xml >/dev/null || continue
     adb pull /sdcard/party-window.xml performance-results/window.xml >/dev/null
+    local dismiss
+    dismiss=$(python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+for node in ET.parse("performance-results/window.xml").iter("node"):
+    if node.get("package") == "partygame.host" and node.get("text", "").upper() == "ПОЗЖЕ":
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1+x2)//2, (y1+y2)//2)
+        break
+PY
+)
+    if [[ -n "$dismiss" ]]; then
+      adb shell input tap $dismiss
+      sleep 1
+      continue
+    fi
     if python3 - "$target" <<'PY'
 import re
 import sys
