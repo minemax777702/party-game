@@ -82,6 +82,9 @@ adb shell dumpsys batterystats partygame.host > performance-results/battery-befo
 python3 scripts/load-test.py "http://$address:8080" --adb --requests 100 --workers 8 > performance-results/load.json &
 load_pid=$!
 for sample in $(seq 1 "$samples"); do
+  if (( sample > 12 && sample % 12 == 0 )); then
+    python3 scripts/load-test.py "http://$address:8080" --adb --requests 24 --workers 4 > "performance-results/load-periodic-${sample}.json"
+  fi
   {
     date -u +%FT%TZ
     adb shell pidof partygame.host
