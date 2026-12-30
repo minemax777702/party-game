@@ -1,16 +1,24 @@
-name: Android beta
+name: Android release
 on:
   push:
     branches: [beta]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
   workflow_dispatch:
+    inputs:
+      publish_stable:
+        description: 'Publish stable release from main'
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
-  group: party-game-beta
+  group: party-game-release-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   apk:
-    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[security-only]') }}
+    if: ${{ (github.ref == 'refs/heads/beta' && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[security-only]'))) || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_stable) }}
     runs-on: ubuntu-24.04
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
@@ -165,14 +173,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="beta-${GITHUB_RUN_NUMBER}"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            TAG="stable-${GITHUB_RUN_NUMBER}"
+            FLAGS=(--latest)
+            TITLE="Party Game Stable #${GITHUB_RUN_NUMBER}"
+          else
+            TAG="beta-${GITHUB_RUN_NUMBER}"
+            FLAGS=(--prerelease)
+            TITLE="Party Game Beta #${GITHUB_RUN_NUMBER}"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" party-game.apk update.json --clobber
           else
-            gh release create "$TAG" party-game.apk update.json --target "$GITHUB_SHA" --prerelease --title "Party Game Beta #${GITHUB_RUN_NUMBER}" --notes "Android beta build from commit $GITHUB_SHA"
+            gh release create "$TAG" party-game.apk update.json --target "$GITHUB_SHA" "${FLAGS[@]}" --title "$TITLE" --notes "Android build from commit $GITHUB_SHA"
           fi
       - name: Persist generated npm lockfile
-        if: success()
+        if: success() && github.ref == 'refs/heads/beta'
         run: |
           if git ls-files --error-unmatch web/package-lock.json >/dev/null 2>&1; then
             exit 0
