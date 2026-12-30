@@ -34,12 +34,15 @@ class HostService : Service() {
         override fun run() {
             val current = server
             val address = localAddress()
+            if (address == null && current != null) {
+                recoveryPending = true
+            }
             if (address != null && (recoveryPending || current != null && address != current.address)) {
                 try {
                     if (current != null) {
+                        recoveryPending = true
                         current.flushCheckpoint()
                         server = null
-                        recoveryPending = true
                         current.shutdown()
                     }
                     val preferences = getSharedPreferences("host-recovery", MODE_PRIVATE)
@@ -49,6 +52,7 @@ class HostService : Service() {
                     retryDelay = 3000L
                     failure = null
                 } catch (error: Exception) {
+                    recoveryPending = true
                     failure = error.message ?: "Не удалось восстановить сервер"
                     retryDelay = (retryDelay * 2).coerceAtMost(30000L)
                 }
