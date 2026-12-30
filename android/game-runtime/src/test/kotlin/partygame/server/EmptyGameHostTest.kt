@@ -6,6 +6,24 @@ import partygame.lobby.Lobby
 import java.io.File
 
 class EmptyGameHostTest {
+    @Test fun gameDirectoriesAreSeparatedAndRejectTraversal() {
+        val root = java.nio.file.Files.createTempDirectory("game-resources").toFile()
+        try {
+            val resources = GameResourceDirectories(root)
+            val first = resources.forGame("first")
+            val second = resources.forGame("second")
+            assertNotEquals(first, second)
+            File(first, "state").writeText("first")
+            assertFalse(File(second, "state").exists())
+            assertEquals(first, resources.forGame("first"))
+            for (id in listOf("", "..", "../outside", "/absolute", "a/b")) {
+                assertThrows(IllegalArgumentException::class.java) { resources.forGame(id) }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun resourcesReleasedOnce() {
         var releases = 0
         val host = RegisteredGameHost(emptyList(), "", null) { releases++ }
