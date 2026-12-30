@@ -6,6 +6,7 @@ on:
     paths:
       - 'scripts/performance.sh'
       - 'scripts/load-test.py'
+      - 'scripts/check-performance.py'
       - '.github/workflows/performance.yml'
 permissions:
   contents: read
