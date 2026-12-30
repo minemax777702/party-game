@@ -9,6 +9,7 @@ import Avatar from '../components/Avatar.vue'
 import Icon from '../components/Icon.vue'
 import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
+import UiStatus from '../components/UiStatus.vue'
 import { rank, invitationCode } from '../state.js'
 import { games, gameInfo, gameTitle, gameUi } from '../games.js'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean,loadHistory:Function})
@@ -59,7 +60,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
     <p v-if="!gameOpen" class="form-warning">Подключение временно закрыто</p>
     <UiButton variant="primary" icon="arrow" type="submit" :disabled="!ready||!gameOpen||!name.trim()||!/^[0-9]{4}$/.test(code)">Подключиться</UiButton>
   </form>
-  <section v-else-if="!me" class="panel empty-screen"><Icon name="info" size="32"/><h1>Комната недоступна</h1><p class="muted">Откройте комнату заново в приложении.</p></section>
+  <UiStatus v-else-if="!me" panel variant="error" icon="info" title="Комната недоступна" message="Откройте комнату заново в приложении."/>
   <template v-else>
     <template v-if="state.phase==='LOBBY'">
       <div class="page-title"><div><span class="eyebrow accent-text">{{selectedGame?.title || "Party Game"}}</span><h1>Лобби</h1></div><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
@@ -73,7 +74,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
         </div>
-        <div v-if="selectedGame" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><p v-else class="empty-state">Пока нет доступных игр</p>
+        <div v-if="selectedGame" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else message="Пока нет доступных игр"/>
       </template>
       <div v-else class="action-footer"><p class="muted text-center">{{selectedGame ? "Ожидаем начала игры" : "Пока нет доступных игр"}}</p><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
@@ -108,9 +109,9 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
     <label class="field mt-4">Громкость · {{volume}}%<input v-model.number="volume" type="range" min="0" max="100" step="5" :disabled="!ready" @change="send('music',{enabled:state.musicEnabled,volume})"></label>
   </Modal>
   <Modal v-if="modal==='history'" title="История игр" @close="modal=''">
-    <p v-if="historyLoading" class="empty-state">Загрузка истории…</p>
-    <p v-else-if="historyFailed" class="empty-state">Не удалось загрузить историю</p>
-    <p v-else-if="!history.length" class="empty-state">Завершённых игр пока нет</p>
+    <UiStatus v-if="historyLoading" variant="loading" message="Загрузка истории…"/>
+    <UiStatus v-else-if="historyFailed" variant="error" message="Не удалось загрузить историю"><UiButton @click="open('history')">Повторить</UiButton></UiStatus>
+    <UiStatus v-else-if="!history.length" message="Завершённых игр пока нет"/>
     <article v-for="game in [...history].reverse()" :key="game.gameId" class="history-entry">
       <h3>{{new Date(game.date).toLocaleString('ru-RU')}}</h3><small>{{gameTitle(game.mode)}} · {{game.rounds}} раундов</small>
       <div v-for="p in rank(game.players.filter(p=>p.participating))" :key="p.id" class="history-row"><span>{{p.rank}}. {{p.name}}</span><strong>{{p.score}}</strong></div>
