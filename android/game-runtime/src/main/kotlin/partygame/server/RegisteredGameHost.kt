@@ -65,5 +65,19 @@ internal class RegisteredGameHost(
         else -> value
     }
 
-    override fun close() = releaseResources()
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        var failure: Throwable? = null
+        for (game in games.values) {
+            try { game.close() } catch (error: Throwable) {
+                if (failure == null) failure = error else failure.addSuppressed(error)
+            }
+        }
+        try { releaseResources() } catch (error: Throwable) {
+            if (failure == null) failure = error else failure.addSuppressed(error)
+        }
+        failure?.let { throw it }
+    }
 }
