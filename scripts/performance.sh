@@ -33,12 +33,15 @@ PY
     sleep 2
   done
   adb exec-out screencap -p > performance-results/window.png
+  adb logcat -d > performance-results/ui-failure-logcat.txt
+  python3 -c 'import xml.etree.ElementTree as ET; print([(n.get("package"), n.get("class"), n.get("text")) for n in ET.parse("performance-results/window.xml").iter("node")])' >&2
   return 1
 }
 coordinates=$(find_control name)
 adb shell input tap $coordinates
 adb shell input text PerformanceHost
-adb shell input keyevent 4
+adb shell input keyevent 66
+adb shell input keyevent 111
 sleep 2
 coordinates=$(find_control "Создать комнату")
 adb shell input tap $coordinates
