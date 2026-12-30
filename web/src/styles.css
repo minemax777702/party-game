@@ -237,3 +237,8 @@ img,svg{display:block}
 
 
 
+
+.connection-warning{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid #805054;border-radius:12px;background:#352d30;color:#ffddda;font-size:14px;flex:none}
+.television .connection-warning{position:absolute;bottom:8px;left:34px;right:34px;z-index:30}
+.television button:focus{outline:3px solid var(--accent);outline-offset:4px}
+@media(prefers-reduced-motion:reduce){.ui-button,.timer-fill{transition:none}}
