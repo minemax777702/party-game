@@ -3,6 +3,8 @@ import argparse
 import concurrent.futures
 import json
 import statistics
+import subprocess
+import shlex
 import time
 import urllib.request
 from urllib.parse import urlsplit
@@ -10,6 +12,7 @@ from urllib.parse import urlsplit
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("url")
+    parser.add_argument("--adb", action="store_true")
     parser.add_argument("--requests", type=int, default=120)
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
@@ -21,10 +24,19 @@ def main():
     def request(index):
         start = time.monotonic()
         try:
-            with urllib.request.urlopen(args.url.rstrip("/") + "/api/state", timeout=5) as response:
-                state = json.load(response)
-                if state.get("protocolVersion") != 1 or state.get("type") != "state":
-                    raise ValueError("Invalid state")
+            if args.adb:
+                payload = f"GET /api/state HTTP/1.1\r\nHost: {url.hostname}:8080\r\nConnection: close\r\n\r\n"
+                command = f"printf %s {shlex.quote(payload)} | toybox nc -w 4 {shlex.quote(url.hostname)} 8080"
+                raw = subprocess.check_output(["adb", "shell", command], timeout=6)
+                headers, body = raw.split(b"\r\n\r\n", 1)
+                if b" 200 " not in headers.splitlines()[0]:
+                    raise ValueError(headers.splitlines()[0].decode())
+                state = json.loads(body)
+            else:
+                with urllib.request.urlopen(args.url.rstrip("/") + "/api/state", timeout=5) as response:
+                    state = json.load(response)
+            if state.get("protocolVersion") != 1 or state.get("type") != "state":
+                raise ValueError("Invalid state")
             return (time.monotonic() - start) * 1000, None
         except Exception as error:
             return (time.monotonic() - start) * 1000, str(error)
