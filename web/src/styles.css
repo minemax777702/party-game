@@ -242,3 +242,12 @@ img,svg{display:block}
 .television .connection-warning{position:absolute;bottom:8px;left:34px;right:34px;z-index:30}
 .television button:focus{outline:3px solid var(--accent);outline-offset:4px}
 @media(prefers-reduced-motion:reduce){.ui-button,.timer-fill{transition:none}}
+
+/* Older TV engines lack flex gap and focus-visible. */
+button:focus,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:3px}
+@supports selector(:focus-visible){button:focus:not(:focus-visible),input:focus:not(:focus-visible),select:focus:not(:focus-visible){outline:none}.television button:focus{outline:3px solid var(--accent);outline-offset:4px}}
+.avatar-choice .avatar{height:36px;width:36px;max-width:100%}
+@supports (aspect-ratio:1){.avatar-choice .avatar{height:auto;width:100%;max-width:40px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important}}
+.status-error{color:var(--danger)}
+.status-error .ui-button{margin-top:12px}
