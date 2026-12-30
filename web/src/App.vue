@@ -16,6 +16,25 @@ const stageStyle=computed(()=>role==='tv'?{transform:'translate(-50%, -50%) scal
 let errorTimer
 function resize(){scale.value=Math.min(window.innerWidth/1280,window.innerHeight/720)}
 function syncFullscreen(){fullscreenActive.value=!!(document.fullscreenElement||document.webkitFullscreenElement);resize()}
+function navigateRemote(event){
+  if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return
+  const buttons = Array.from(document.querySelectorAll('.television button:not(:disabled)')).filter(button => button.getClientRects().length)
+  if (!buttons.length) return
+  const current = document.activeElement
+  if (!buttons.includes(current)) { event.preventDefault(); buttons[0].focus(); return }
+  const origin = current.getBoundingClientRect()
+  const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+  const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1
+  const candidates = buttons.filter(button => button !== current).map(button => {
+    const rect = button.getBoundingClientRect()
+    const dx = rect.left + rect.width / 2 - origin.left - origin.width / 2
+    const dy = rect.top + rect.height / 2 - origin.top - origin.height / 2
+    const forward = (horizontal ? dx : dy) * direction
+    return { button, forward, distance: Math.abs(horizontal ? dy : dx) * 2 + forward }
+  }).filter(item => item.forward > 0).sort((a,b) => a.distance - b.distance)
+  event.preventDefault()
+  if (candidates.length) candidates[0].button.focus()
+}
 function closeRoom(){location.href='partygame://close-room'}
 function fullscreen(){
   const root=document.documentElement
@@ -31,12 +50,13 @@ onMounted(()=>{
   document.body.classList.toggle('native-host',role==='host')
   if(role==='tv'){
     resize()
+    document.addEventListener('keydown',navigateRemote)
     window.addEventListener('resize',resize)
     document.addEventListener('fullscreenchange',syncFullscreen)
     document.addEventListener('webkitfullscreenchange',syncFullscreen)
   }
 })
-onUnmounted(()=>{clearTimeout(errorTimer);window.removeEventListener('resize',resize);document.removeEventListener('fullscreenchange',syncFullscreen);document.removeEventListener('webkitfullscreenchange',syncFullscreen)})
+onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown',navigateRemote);window.removeEventListener('resize',resize);document.removeEventListener('fullscreenchange',syncFullscreen);document.removeEventListener('webkitfullscreenchange',syncFullscreen)})
 </script>
 <template>
   <div class="app-viewport" :class="{'tv-viewport':role==='tv'}">
@@ -46,10 +66,11 @@ onUnmounted(()=>{clearTimeout(errorTimer);window.removeEventListener('resize',re
         <div class="header-actions">
           <UiButton v-if="role==='tv'" variant="icon" :icon="fullscreenActive?'exitFullscreen':'fullscreen'" label="Полноэкранный режим" @click="fullscreen"/>
           <UiButton v-if="role==='host'" variant="icon" icon="logout" label="Закрыть комнату" @click="closeRoom"/>
-          <span class="connection" :class="{connected:online}" :title="online?'Подключено':'Восстанавливаем соединение'"><i></i><span>{{online?'В сети':'Нет связи'}}</span></span>
+          <span class="connection" role="status" :class="{connected:online}" :title="online?'Подключено':'Восстанавливаем соединение'"><i></i><span>{{online?'В сети':'Нет связи'}}</span></span>
         </div>
       </header>
       <div class="screen-body">
+        <div v-if="state && !online" class="connection-warning" role="status"><Icon name="info"/><span>Связь потеряна. Восстанавливаем соединение…</span></div>
         <section v-if="!state" class="panel empty-screen"><Icon name="screen" size="38"/><h1>Подключение</h1><p class="muted">Подключитесь к локальной сети.</p></section>
         <Television v-else-if="role==='tv'" :state="state"/>
         <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" :load-history="() => command('history')" @command="command"/>
