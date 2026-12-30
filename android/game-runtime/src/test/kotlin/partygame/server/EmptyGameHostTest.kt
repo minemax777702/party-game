@@ -6,6 +6,20 @@ import partygame.lobby.Lobby
 import java.io.File
 
 class EmptyGameHostTest {
+    @Test fun resourcesReleasedOnce() {
+        var releases = 0
+        val host = RegisteredGameHost(emptyList(), "", null) { releases++ }
+        host.close()
+        host.close()
+        assertEquals(1, releases)
+    }
+
+    @Test fun incompatibleCheckpointRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RegisteredGameHost(emptyList(), "", RuntimeCheckpoint(2, emptyMap()))
+        }
+    }
+
     @Test fun emptyRegistryDoesNotExposeSessionCredentials() {
         val lobby = Lobby("Host")
         val first = lobby.join("First")
