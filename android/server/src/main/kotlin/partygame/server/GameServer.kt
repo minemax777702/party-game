@@ -254,8 +254,10 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                             return@synchronized attachState(response, action, request, state())
                         }
                         validateCommandFields(action, request)
-                        roomDirty = true
+                        val previousRevision = if (action == "reconnect") lobby.snapshot().revision else null
                         val response = command(request)
+                        val changed = action != "reconnect" || lobby.snapshot().revision != previousRevision
+                        if (changed) roomDirty = true
                         val snapshot = state()
                         if (action != "reconnect") runCatching { saveRoom(true) }
                         if (cacheable) {
@@ -263,7 +265,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                             while (commandResults.size > 256) commandResults.remove(commandResults.keys.first())
                         }
                         attachState(response, action, request, snapshot)
-                        broadcastState(snapshot)
+                        if (changed) broadcastState(snapshot)
                         response
                     }
                     json(result)
