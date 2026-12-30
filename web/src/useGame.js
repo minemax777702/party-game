@@ -123,8 +123,13 @@ export function useGame(role) {
         body: body ? JSON.stringify({ ...body, protocolVersion: PROTOCOL_VERSION }) : undefined
       })
       const data = await response.json()
-      if (data.protocolVersion !== PROTOCOL_VERSION) throw new Error('Несовместимая версия протокола. Обновите страницу.')
-      if (!response.ok) throw new Error(data.error || 'Ошибка сервера')
+      if (data.protocolVersion !== PROTOCOL_VERSION) throw Object.assign(new Error('Несовместимая версия протокола. Обновите страницу.'), { code: 'PROTOCOL_MISMATCH' })
+      if (!response.ok) {
+        const failure = new Error(data.error || 'Ошибка сервера')
+        failure.code = data.errorCode || 'UNKNOWN_ERROR'
+        failure.status = response.status
+        throw failure
+      }
       return data
     } finally { clearTimeout(timeout) }
   }
@@ -159,7 +164,9 @@ export function useGame(role) {
     try {
       const value = await request('/api/state')
       if (generation === epoch) apply(value)
-    } catch {} finally { reading = false }
+    } catch (failure) {
+      if (!stopped && failure.code === 'PROTOCOL_MISMATCH') error.value = failure.message
+    } finally { reading = false }
   }
 
   async function command(action, fields = {}, silent = false) {
