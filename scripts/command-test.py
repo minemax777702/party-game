@@ -11,7 +11,7 @@ import uuid
 address = sys.argv[1]
 origin = f"http://{address}:8080"
 
-def request(payload=None):
+def request(payload=None, expected_status=200):
     body = json.dumps(payload, ensure_ascii=True) if payload is not None else ""
     headers = [f"Host: {address}:8080", "Connection: close"]
     if payload is not None:
@@ -22,7 +22,7 @@ def request(payload=None):
     shell = f"printf %s {shlex.quote(raw_request)} | toybox nc -w 4 {shlex.quote(address)} 8080"
     raw = subprocess.check_output(["adb", "shell", shell], timeout=8)
     head, body = raw.split(b"\r\n\r\n", 1)
-    if b" 200 " not in head.splitlines()[0]:
+    if int(head.splitlines()[0].split()[1]) != expected_status:
         raise RuntimeError(head.splitlines()[0].decode())
     result = json.loads(body)
     if result.get("protocolVersion") != 1:
@@ -38,8 +38,24 @@ def main():
     timings = []
     try:
         for index in range(4):
-            joined = command("join", code=initial["code"], name=f"LoadPlayer{index}", avatar=index)
+            payload = dict(action="join", protocolVersion=1, commandId=uuid.uuid4().hex,
+                           code=initial["code"], name=f"LoadPlayer{index}", avatar=index)
+            joined = request(payload)
             sessions.append({key: joined[key] for key in ("id", "token")})
+            if index == 0:
+                repeated = request(payload)
+                if any(repeated[key] != joined[key] for key in ("id", "token")):
+                    raise RuntimeError("Duplicate join created another session")
+        identity = sessions[0]
+        for fields in (dict(action="history", **identity),
+                       dict(action="lock", locked=True, **identity),
+                       dict(action="reconnect", id=identity["id"], token="0"*64),
+                       dict(action="reconnect", protocolVersion=999, **identity)):
+            payload = dict(protocolVersion=1, commandId=uuid.uuid4().hex)
+            payload.update(fields)
+            rejected = request(payload, expected_status=400)
+            if not rejected.get("errorCode"):
+                raise RuntimeError("Missing structured error code")
         def reconnect(identity):
             payload = dict(action="reconnect", protocolVersion=1, commandId=uuid.uuid4().hex, **identity)
             start = time.monotonic()
@@ -56,6 +72,9 @@ def main():
     finally:
         for identity in sessions:
             command("leave", **identity)
+    final = request()
+    if final["roomId"] != initial["roomId"] or len(final["players"]) != len(initial["players"]):
+        raise RuntimeError("Room membership changed after cleanup")
 
 if __name__ == "__main__":
     main()
