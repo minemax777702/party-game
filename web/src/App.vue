@@ -5,6 +5,7 @@ import Television from './views/Television.vue'
 import Controller from './views/Controller.vue'
 import UiButton from './components/UiButton.vue'
 import Icon from './components/Icon.vue'
+import UiStatus from './components/UiStatus.vue'
 
 const role=location.pathname==='/host'?'host':location.pathname==='/play'?'player':'tv'
 const {state,me,online,remaining,error,pending,command,personal}=useGame(role)
@@ -71,7 +72,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown'
       </header>
       <div class="screen-body">
         <div v-if="state && !online" class="connection-warning" role="status"><Icon name="info"/><span>Связь потеряна. Восстанавливаем соединение…</span></div>
-        <section v-if="!state" class="panel empty-screen"><Icon name="screen" size="38"/><h1>Подключение</h1><p class="muted">Подключитесь к локальной сети.</p></section>
+        <UiStatus v-if="!state" panel variant="loading" icon="screen" title="Подключение" message="Подключитесь к локальной сети."/>
         <Television v-else-if="role==='tv'" :state="state"/>
         <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" :load-history="() => command('history')" @command="command"/>
       </div>
