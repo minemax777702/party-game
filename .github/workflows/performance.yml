@@ -11,6 +11,7 @@ on:
     branches: [beta]
     paths:
       - 'scripts/performance.sh'
+      - 'android/server/**'
       - 'scripts/load-test.py'
       - 'scripts/websocket-test.py'
       - 'scripts/command-test.py'
