@@ -132,5 +132,27 @@ print(json.dumps(result))
 if not preserved:
     raise SystemExit("Room invitation changed after Wi-Fi recovery")
 PYTHON
+# Open the real TV web client in the emulator browser, not a mocked API.
+adb shell am start -W -a android.intent.action.VIEW -d "http://$address:8080/" > performance-results/browser-startup.txt
+browser_ready=false
+for attempt in $(seq 1 30); do
+  if adb shell uiautomator dump /sdcard/party-browser.xml >/dev/null; then
+    adb pull /sdcard/party-browser.xml performance-results/browser-window.xml >/dev/null
+    if python3 - <<'PYTHON'
+import xml.etree.ElementTree as ET
+nodes = list(ET.parse("performance-results/browser-window.xml").iter("node"))
+texts = {node.get("text", "").strip() for node in nodes}
+raise SystemExit(0 if "Игровая комната" in texts and "В сети" in texts else 1)
+PYTHON
+    then
+      browser_ready=true
+      break
+    fi
+  fi
+  sleep 2
+done
+adb exec-out screencap -p > performance-results/browser.png
+[[ "$browser_ready" == true ]]
+printf '{"tv_rendered":true,"connected":true}\n' > performance-results/browser.json
 adb logcat -d -s AndroidRuntime:E > performance-results/android-errors.txt
 python3 scripts/check-performance.py performance-results
