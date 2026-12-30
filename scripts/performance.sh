@@ -39,16 +39,25 @@ coordinates=$(find_control name)
 adb shell input tap $coordinates
 adb shell input text PerformanceHost
 adb shell input keyevent 4
+sleep 2
 coordinates=$(find_control "Создать комнату")
 adb shell input tap $coordinates
-address=$(adb shell ip -4 addr show wlan0 | tr -d '\r' | awk '/inet / {split($2,a,"/");print a[1];exit}')
-[[ -n "$address" ]]
+address=""
 # Server binds to the Wi-Fi address, not loopback; execute HTTP through emulator shell.
-for attempt in $(seq 1 20); do
+for attempt in $(seq 1 60); do
+  address=$(adb shell ip -4 addr show wlan0 | tr -d '\r' | awk '/inet / {split($2,a,"/");print a[1];exit}')
+  if [[ -z "$address" ]]; then sleep 1; continue; fi
   if adb shell "printf 'GET /api/state HTTP/1.1\\r\\nHost: $address:8080\\r\\nConnection: close\\r\\n\\r\\n' | toybox nc -w 2 $address 8080" > performance-results/room-state.txt && grep -q '"protocolVersion":1' performance-results/room-state.txt; then break; fi
   sleep 1
 done
-grep -q '"protocolVersion":1' performance-results/room-state.txt
+if ! grep -q '"protocolVersion":1' performance-results/room-state.txt; then
+  adb shell dumpsys activity services partygame.host > performance-results/services.txt
+  adb logcat -d > performance-results/startup-logcat.txt
+  adb exec-out screencap -p > performance-results/startup-failure.png
+  adb shell uiautomator dump /sdcard/party-window.xml >/dev/null || true
+  adb pull /sdcard/party-window.xml performance-results/failure-window.xml || true
+  exit 1
+fi
 adb logcat -c
 adb shell dumpsys batterystats partygame.host > performance-results/battery-before.txt
 python3 scripts/load-test.py "http://$address:8080" --adb --requests 100 --workers 8 > performance-results/load.json &
