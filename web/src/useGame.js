@@ -114,15 +114,23 @@ export function useGame(role) {
   }
 
   async function request(path, body) {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 5000)
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    let timeout
+    const deadline = new Promise((resolve, reject) => {
+      timeout = setTimeout(() => {
+        if (controller) controller.abort()
+        const failure = new Error('Нет ответа от сервера')
+        failure.name = 'AbortError'
+        reject(failure)
+      }, 5000)
+    })
     try {
-      const response = await fetch(path, {
-        method: body ? 'POST' : 'GET', cache: 'no-store', signal: controller.signal,
+      const response = await Promise.race([fetch(path, {
+        method: body ? 'POST' : 'GET', cache: 'no-store', signal: controller ? controller.signal : undefined,
         headers: body ? { 'Content-Type': 'application/json; charset=utf-8' } : {},
         body: body ? JSON.stringify({ ...body, protocolVersion: PROTOCOL_VERSION }) : undefined
-      })
-      const data = await response.json()
+      }), deadline])
+      const data = await Promise.race([response.json(), deadline])
       if (data.protocolVersion !== PROTOCOL_VERSION) throw Object.assign(new Error('Несовместимая версия протокола. Обновите страницу.'), { code: 'PROTOCOL_MISMATCH' })
       if (!response.ok) {
         const failure = new Error(data.error || 'Ошибка сервера')
@@ -266,7 +274,7 @@ export function useGame(role) {
     synchronizeClock()
     syncTimer=setInterval(synchronizeClock,15000)
     connect()
-    clock = setInterval(updateClock, 100)
+    clock = setInterval(() => { if (anchor.running && document.visibilityState !== 'hidden') updateClock() }, 100)
     watchdog = setInterval(() => {
       // A short socket reconnect must not toggle the entire UI.
       online.value = Date.now() - lastSnapshotAt < 6500
