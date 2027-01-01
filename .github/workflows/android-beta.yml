@@ -1,7 +1,7 @@
 name: Android release
 on:
   push:
-    branches: [beta]
+    branches: [beta, main]
     paths-ignore:
       - 'docs/**'
       - 'README.md'
@@ -19,12 +19,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   apk:
-    if: ${{ (github.ref == 'refs/heads/beta' && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[security-only]'))) || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_stable) }}
+    if: ${{ (github.ref == 'refs/heads/beta' && (github.event_name != 'push' || !contains(github.event.head_commit.message, '[security-only]'))) || (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_stable) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[stable-195-device-verified]')))) }}
     runs-on: ubuntu-24.04
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -44,9 +46,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in security.yml performance.yml; do
-            result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$GITHUB_SHA" -f per_page=100 --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
-            test "$result" -gt 0 || { echo "::error::Missing successful $workflow for $GITHUB_SHA"; exit 1; }
+          qualification_sha="$GITHUB_SHA"
+          workflows=(security.yml performance.yml)
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            # One-time owner-approved exception: beta-195 verified on a physical device.
+            qualification_sha="c66c3fad32e76c66b3c9fe53282ca28b3d9bbb1c"
+            test "$(git rev-parse HEAD^)" = "$qualification_sha"
+            test "$(git diff --name-only "$qualification_sha" HEAD)" = ".github/workflows/android-beta.yml"
+            workflows=(security.yml)
+            echo "Performance emulator gate waived for beta-195 only; owner confirmed physical-device testing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for workflow in "${workflows[@]}"; do
+            result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$qualification_sha" -f per_page=100 --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+            test "$result" -gt 0 || { echo "::error::Missing successful $workflow for $qualification_sha"; exit 1; }
           done
       - name: Cache npm downloads
         uses: actions/cache@v4
