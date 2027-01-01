@@ -290,7 +290,10 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             nextTurn(context)
             return
         }
-        if (answer == "yes" && context.settings.variant == "chaos") extra(s).rewardYes(player)
+        if (answer == "yes") {
+            s.turnRemaining = context.settings.turnSeconds * 1000L
+            if (context.settings.variant == "chaos") extra(s).rewardYes(player)
+        }
         s.last = when (answer) { "yes" -> "Да"; "no" -> "Нет"; else -> "Не знаю / нет большинства" }
         val limit = context.settings.questions
         if (answer == "no" || (limit > 0 && s.questionsAsked >= limit) ||

@@ -119,17 +119,62 @@ class WhoAmIGameTest {
         assertNotEquals(first, f.current)
     }
 
-    @Test fun turnTimeStopsForVotingAndResumesWithoutResetting() {
+    @Test fun positiveAnswerResetsTimerInBothModes() {
+        for (variant in listOf("classic", "chaos")) {
+            for (seconds in listOf(30, 60, 90)) {
+                val f = Fixture(settings = WhoAmISettings(variant = variant, turnSeconds = seconds))
+                val first = f.current
+                repeat(2) {
+                    f.time += 15_000
+                    f.command(first, "whoQuestion")
+                    f.time += 10_000
+                    f.order.filter { it != first }.forEach { f.command(it, "whoVote", "answer" to "yes") }
+                    assertEquals(first, f.current)
+                    assertEquals(seconds * 1000L, f.fields["remaining"])
+                    assertEquals(it + 1, f.party["questionsAsked"])
+                }
+                assertEquals(1, (f.party["turnCounts"] as Map<*, *>)[first])
+                f.time += seconds * 1000L + 1
+                assertTrue(f.game.tick())
+                assertNotEquals(first, f.current)
+            }
+        }
+    }
+
+    @Test fun unknownAnswerResumesRemainingTimeAfterVoting() {
         val f = Fixture()
         val first = f.current
         f.time += 15_000
         f.command(first, "whoQuestion")
         f.time += 10_000
-        f.order.filter { it != first }.forEach { f.command(it, "whoVote", "answer" to "yes") }
+        f.order.filter { it != first }.forEach { f.command(it, "whoVote", "answer" to "unknown") }
+        assertEquals(first, f.current)
         assertEquals(45_000L, f.fields["remaining"])
         f.time += 45_001
         assertTrue(f.game.tick())
         assertNotEquals(first, f.current)
+    }
+
+    @Test fun questionLimitStillPassesTurnAfterPositiveAnswer() {
+        val f = Fixture(settings = WhoAmISettings(questions = 3))
+        val first = f.current
+        repeat(2) {
+            f.vote("yes")
+            assertEquals(first, f.current)
+        }
+        f.vote("yes")
+        assertNotEquals(first, f.current)
+        assertEquals(0, f.party["questionsAsked"])
+    }
+
+    @Test fun positiveAnswerDoesNotEnableTimerInUntimedMode() {
+        val f = Fixture(settings = WhoAmISettings(turnSeconds = 0))
+        val first = f.current
+        f.vote("yes")
+        assertEquals(first, f.current)
+        f.time += 100_000
+        assertFalse(f.game.tick())
+        assertEquals(first, f.current)
     }
 
     @Test fun manualAssignmentAndTimeoutFallback() {
