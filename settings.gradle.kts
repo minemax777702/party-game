@@ -22,3 +22,6 @@ project(":game-runtime").projectDir = file("android/game-runtime")
 
 include(":game-who-am-i")
 project(":game-who-am-i").projectDir = file("android/game-who-am-i")
+
+include(":game-own-quiz")
+project(":game-own-quiz").projectDir = file("android/game-own-quiz")

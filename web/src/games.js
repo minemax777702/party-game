@@ -1,8 +1,12 @@
 import { whoAmI } from './games/who-am-i/definition.js'
+import { ownQuiz } from './games/own-quiz/definition.js'
 import { pluralRu } from './games/who-am-i/presentation.js'
 
 export const games = Object.freeze(
-  (typeof __PARTY_WHO_AM_I__ === 'undefined' || __PARTY_WHO_AM_I__) ? [whoAmI] : []
+  [
+    ...((typeof __PARTY_WHO_AM_I__ === 'undefined' || __PARTY_WHO_AM_I__) ? [whoAmI] : []),
+    ...((typeof __PARTY_OWN_QUIZ__ === 'undefined' || __PARTY_OWN_QUIZ__) ? [ownQuiz] : [])
+  ]
 )
 export function availableGames(state) {
   const enabled = new Set((state?.games || []).map(game => game.id))

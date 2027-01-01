@@ -98,7 +98,7 @@ val buildWeb by tasks.registering(BuildWebTask::class) {
     })
     nodeVersion.set(providers.exec { commandLine("node", "--version") }.standardOutput.asText.map { it.trim() })
     npmVersion.set(providers.exec { commandLine("npm", "--version") }.standardOutput.asText.map { it.trim() })
-    partyGames.set(providers.gradleProperty("partyGames").orElse("who-am-i"))
+    partyGames.set(providers.gradleProperty("partyGames").orElse("who-am-i,own-quiz"))
     destination.set(webDirectory.dir("dist"))
     if (!webDirectory.file("package-lock.json").asFile.isFile) {
         outputs.doNotCacheIf("Dependency lockfile is missing", MissingWebLock())

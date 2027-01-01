@@ -1,0 +1,121 @@
+package partygame.games.quiz
+
+import org.junit.Assert.*
+import org.junit.Test
+import partygame.game.*
+import kotlin.random.Random
+
+class OwnQuizGameTest {
+    private class Fixture(settings: QuizSettings = QuizSettings(rounds = 1, categories = 3, questions = 3, specials = false)) {
+        var time = 0L
+        val ids = listOf("a", "b", "c")
+        val game = OwnQuizGame.create({ time }, Random(42)).apply {
+            configure(settings)
+            start(ids.associateWith { it })
+        }
+        val fields get() = game.presentation().fields
+        @Suppress("UNCHECKED_CAST")
+        val party get() = fields["party"] as Map<String, Any?>
+        val chooser get() = party["chooser"] as String
+        val step get() = party["step"] as String
+        fun score(id: String) = game.presentation().players.getValue(id)["score"] as Int
+        fun send(id: String, action: String, vararg fields: Pair<String, Any?>) {
+            val payload = mapOf("revision" to party["revision"]) + fields.toMap()
+            game.execute(PartyCommandRequest(id, this.fields["gameId"] as String, this.fields["round"] as Int,
+                game.commands.getValue(action)(payload)))
+        }
+        fun expire() {
+            time += (fields["remaining"] as Number).toLong() + 1
+            assertTrue(game.tick())
+        }
+        fun choose(index: Int = 0) = send(chooser, "quizSelect", "value" to index)
+    }
+
+    @Test fun firstBuzzWinsAndWrongAnswerAllowsAnotherPlayer() {
+        val f = Fixture()
+        val chooser = f.chooser
+        assertThrows(IllegalStateException::class.java) { f.send(f.ids.first { it != chooser }, "quizSelect", "value" to 0) }
+        assertNull(f.party["question"])
+        f.choose()
+        assertEquals("reading", f.step)
+        assertNull(f.party["answer"])
+        assertThrows(IllegalStateException::class.java) { f.send("a", "quizBuzz") }
+        f.expire()
+        f.send("a", "quizBuzz")
+        assertThrows(IllegalStateException::class.java) { f.send("b", "quizBuzz") }
+        f.send("a", "quizAnswer", "text" to "incorrect")
+        assertEquals(-100, f.score("a"))
+        assertThrows(IllegalStateException::class.java) { f.send("a", "quizBuzz") }
+        f.send("b", "quizBuzz")
+        f.send("b", "quizAnswer", "text" to " РИМ! ")
+        assertEquals(100, f.score("b"))
+        assertEquals("reveal", f.step)
+        assertEquals("b", f.chooser)
+        assertEquals("Рим", f.party["answer"])
+        f.expire()
+        assertEquals("board", f.step)
+        assertNull(f.party["answer"])
+        assertThrows(IllegalArgumentException::class.java) { f.choose() }
+    }
+
+    @Test fun negativeScoresCanBeDisabled() {
+        val f = Fixture(QuizSettings(rounds=1,categories=3,questions=3,specials=false,negative=false))
+        f.choose()
+        f.expire()
+        f.send("a", "quizBuzz")
+        f.expire()
+        assertEquals(0, f.score("a"))
+    }
+
+    @Test fun finalStakesAndAnswersRemainSecretUntilReveal() {
+        val f = Fixture()
+        f.choose()
+        f.expire()
+        f.send("a", "quizBuzz")
+        f.send("a", "quizAnswer", "text" to "Рим")
+        f.expire()
+        repeat(8) {
+            f.expire()
+            f.expire()
+            f.expire()
+            f.expire()
+        }
+        assertEquals("finalStake", f.step)
+        assertNull(f.party["question"])
+        assertThrows(IllegalArgumentException::class.java) { f.send("a", "quizStake", "value" to 101) }
+        f.send("a", "quizStake", "value" to 50)
+        assertEquals("finalAnswer", f.step)
+        assertNull(f.party["answer"])
+        assertFalse(f.party.containsKey("stakes"))
+        val question = QuizQuestions.finalQuestions.first { it.prompt == f.party["question"] }
+        f.send("a", "quizFinalAnswer", "text" to question.answers.first())
+        assertEquals(150, f.score("a"))
+        assertEquals("reveal", f.step)
+        f.expire()
+        assertEquals("RESULTS", f.fields["phase"])
+    }
+
+    @Test fun specialQuestionTypesAndTimersTerminate() {
+        val f = Fixture(QuizSettings(rounds=1,categories=3,questions=3,specials=true,final=false))
+        val seen = mutableSetOf<String>()
+        repeat(150) {
+            if (f.step == "finished") return@repeat
+            (f.party["kind"] as? String)?.let(seen::add)
+            f.expire()
+        }
+        assertEquals("finished", f.step)
+        assertTrue(seen.containsAll(listOf("normal", "auction", "cat", "allin", "blitz")))
+    }
+
+    @Test fun checkpointRestoresAnswerOwnershipAndDeadline() {
+        val f = Fixture()
+        f.choose()
+        f.expire()
+        f.send("a", "quizBuzz")
+        val saved = f.game.saveState()
+        val restored = OwnQuizGame.create({ 900L }, Random(43))
+        restored.restoreState(saved)
+        assertEquals(f.party, restored.presentation().fields["party"])
+        assertEquals(f.fields["remaining"], restored.presentation().fields["remaining"])
+    }
+}

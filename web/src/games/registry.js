@@ -1,12 +1,15 @@
 import { defineAsyncComponent } from 'vue'
 
 const enabled = typeof __PARTY_WHO_AM_I__ === 'undefined' || __PARTY_WHO_AM_I__
-const boards = Object.freeze(enabled ? {
-  'who-am-i': defineAsyncComponent(() => import('./who-am-i/Board.vue'))
-} : {})
-const settings = Object.freeze(enabled ? {
-  'who-am-i': {title:'Настройки «Кто я?»',action:'whoSettings',component:defineAsyncComponent(() => import('./who-am-i/Settings.vue'))}
-} : {})
+const quizEnabled = typeof __PARTY_OWN_QUIZ__ === 'undefined' || __PARTY_OWN_QUIZ__
+const boards = Object.freeze({
+  ...(enabled ? {'who-am-i': defineAsyncComponent(() => import('./who-am-i/Board.vue'))} : {}),
+  ...(quizEnabled ? {'own-quiz': defineAsyncComponent(() => import('./own-quiz/Board.vue'))} : {})
+})
+const settings = Object.freeze({
+  ...(enabled ? {'who-am-i': {title:'Настройки «Кто я?»',action:'whoSettings',component:defineAsyncComponent(() => import('./who-am-i/Settings.vue'))}} : {}),
+  ...(quizEnabled ? {'own-quiz': {title:'Настройки «Своя игра»',action:'quizSettings',component:defineAsyncComponent(() => import('./own-quiz/Settings.vue'))}} : {})
+})
 const personalResults = Object.freeze({})
 const sounds = Object.freeze(enabled ? {
   'who-am-i': defineAsyncComponent(() => import('./who-am-i/Sound.vue'))

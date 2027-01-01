@@ -128,7 +128,7 @@ jobs:
           export PARTY_SIGNING_FILE="$RUNNER_TEMP/party-game.jks"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PARTY_SIGNING_FILE"
           start=$SECONDS
-          gradle -PprebuiltWeb=true :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :game-contract:test :game-engine:test :game-who-am-i:test --stacktrace
+          gradle -PprebuiltWeb=true :app:assembleRelease :app:testDebugUnitTest :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :game-contract:test :game-engine:test :game-who-am-i:test :game-own-quiz:test --stacktrace
           echo "ANDROID_BUILD_SECONDS=$((SECONDS-start))" >> "$GITHUB_ENV"
           cp android/host/build/outputs/apk/release/*.apk party-game.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs party-game.apk
