@@ -12,7 +12,7 @@ const {state,me,online,remaining,error,pending,command,personal}=useGame(role)
 provide(gameClockKey,remaining)
 provide(connectionKey,online)
 provide(privateGameKey,personal)
-const scale=ref(1),fullscreenActive=ref(false)
+const scale=ref(1),fullscreenActive=ref(false),settingsRequest=ref(0)
 const stageStyle=computed(()=>role==='tv'?{transform:'translate(-50%, -50%) scale('+scale.value+')'}:undefined)
 let errorTimer
 function resize(){scale.value=Math.min(window.innerWidth/1280,window.innerHeight/720)}
@@ -66,7 +66,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown'
         <div class="brand"><span class="brand-mark"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M10 7h8a6 6 0 0 1 0 12h-4v6h-4V7Zm4 4v4h4a2 2 0 0 0 0-4Z" fill="currentColor"/><circle cx="23" cy="24" r="2" fill="currentColor"/></svg></span><strong>Party<span>Game</span></strong></div>
         <div class="header-actions">
           <UiButton v-if="role==='tv'" variant="icon" :icon="fullscreenActive?'exitFullscreen':'fullscreen'" label="Полноэкранный режим" @click="fullscreen"/>
-          <UiButton v-if="role==='host'" variant="icon" icon="logout" label="Закрыть комнату" @click="closeRoom"/>
+          <UiButton v-if="role==='host' && me?.host" variant="icon" icon="settings" label="Настройки комнаты" @click="settingsRequest++"/>
           <span class="connection" role="status" :class="{connected:online,pending:online&&pending}" :title="online?(pending?'Выполняется запрос':'Подключено'):(state?'Восстанавливаем соединение':'Подключение к комнате')"><i></i><span>{{online?(pending?'Запрос…':'В сети'):(state?'Нет связи':'Соединение…')}}</span></span>
         </div>
       </header>
@@ -74,7 +74,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown'
         <div v-if="state && !online" class="connection-warning" role="status"><Icon name="info"/><span>Связь потеряна. Восстанавливаем соединение…</span></div>
         <UiStatus v-if="!state" panel variant="loading" icon="screen" title="Подключение" message="Подключитесь к локальной сети."/>
         <Television v-else-if="role==='tv'" :state="state"/>
-        <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" :load-history="() => command('history')" @command="command"/>
+        <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" :load-history="() => command('history')" :settings-request="settingsRequest" @close-room="closeRoom" @command="command"/>
       </div>
       <div v-if="error" class="toast" role="alert"><Icon name="info"/><span>{{error}}</span><UiButton variant="icon" icon="close" label="Закрыть сообщение" @click="error=''"/></div>
     </main>

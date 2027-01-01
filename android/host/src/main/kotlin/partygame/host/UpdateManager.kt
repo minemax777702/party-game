@@ -1,14 +1,29 @@
 package partygame.host
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import java.text.DateFormat
+import java.util.Date
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,6 +48,183 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     @Volatile private var closed = false
     private var pendingApk: File? = null
     private var pendingRelease: Release? = null
+    private var availableRelease: Release? = null
+    private var screen: Dialog? = null
+    private var screenBody: LinearLayout? = null
+    private var progressView: ProgressBar? = null
+    private var progressText: TextView? = null
+    private var progressPercent = 0
+    private var downloading = false
+    private var checkedAt = 0L
+    private var status = "Проверка ещё не выполнялась."
+    private val backgroundColor = 0xff11131b.toInt()
+    private val panelColor = 0xff1a1e29.toInt()
+    private val surfaceColor = 0xff242a38.toInt()
+    private val strokeColor = 0xff343a48.toInt()
+    private val accentColor = 0xffc5f477.toInt()
+    private val textColor = 0xfff4f5f7.toInt()
+    private val mutedColor = 0xffa9b0c1.toInt()
+
+    private fun dp(value: Int) = (value * activity.resources.displayMetrics.density + .5f).toInt()
+    private fun shape(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+    private fun label(value: String, size: Int, color: Int = textColor, bold: Boolean = false) =
+        TextView(activity).apply {
+            text = value
+            textSize = size.toFloat()
+            setTextColor(color)
+            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+    private fun button(value: String, primary: Boolean = false, enabled: Boolean = true, action: () -> Unit) =
+        Button(activity).apply {
+            text = value
+            textSize = 14f
+            isAllCaps = false
+            isEnabled = enabled
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setTextColor(if (primary) 0xff17210e.toInt() else textColor)
+            background = shape(if (primary) accentColor else surfaceColor, 13, if (primary) accentColor else strokeColor)
+            alpha = if (enabled) 1f else .5f
+            stateListAnimator = null
+            setOnClickListener { action() }
+        }
+    private fun LinearLayout.addRow(view: android.view.View, margin: Int = 12) {
+        addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(margin) })
+    }
+
+    private fun openScreen() {
+        if (closed || !canInstall() || screen?.isShowing == true) return
+        val dialog = Dialog(activity, android.R.style.Theme_Material_NoActionBar)
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(button("Назад") { dialog.dismiss() }, LinearLayout.LayoutParams(-2, dp(48)))
+            addView(label("Обновления", 23, textColor, true), LinearLayout.LayoutParams(0, -2, 1f).apply {
+                leftMargin = dp(16)
+            })
+        }
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(24))
+        }
+        root.addView(ScrollView(activity).apply {
+            isFillViewport = true
+            addView(body, ViewGroup.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            if (screen === dialog) {
+                screen = null
+                screenBody = null
+                progressView = null
+                progressText = null
+            }
+        }
+        screen = dialog
+        screenBody = body
+        dialog.show()
+        dialog.window?.apply {
+            setLayout(-1, -1)
+            setBackgroundDrawableResource(android.R.color.transparent)
+            WindowCompat.setDecorFitsSystemWindows(this, false)
+            WindowCompat.getInsetsController(this, decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
+        ViewCompat.requestApplyInsets(root)
+        renderScreen()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun renderScreen() {
+        val body = screenBody ?: return
+        body.removeAllViews()
+        progressView = null
+        progressText = null
+        val installed = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        val beta = preferences.getBoolean("beta", true)
+        val current = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(panelColor, 20, strokeColor)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            addRow(label("Установленная версия", 13, mutedColor), 0)
+            addRow(label(installed.versionName ?: "—", 30, textColor, true), 4)
+            addRow(label("Номер сборки: ${version(installed)}", 14, mutedColor), 4)
+        }
+        body.addRow(current, 0)
+        body.addRow(label("Канал обновлений", 18, textColor, true), 20)
+        val channels = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(button("Stable", !beta, !busy) { changeChannel(false) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+            addView(button("Beta", beta, !busy) { changeChannel(true) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+        }
+        body.addRow(channels)
+        body.addRow(label(if (beta) "Тестовые версии с последними изменениями." else "Стабильные версии после полной проверки.", 14, mutedColor), 8)
+        val result = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(panelColor, 20, strokeColor)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            addRow(label("Состояние обновления", 17, textColor, true), 0)
+            addRow(label(status, 15, if (busy) mutedColor else textColor))
+            if (checkedAt > 0) addRow(label("Последняя проверка: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(checkedAt)), 12, mutedColor), 8)
+            val release = pendingRelease ?: availableRelease
+            if (release != null && release.versionCode > version(installed)) {
+                addRow(label("Версия ${release.versionName}", 23, accentColor, true))
+                addRow(label("Номер сборки: ${release.versionCode} · " + release.apkUrl.substringAfter("/download/").substringBefore('/'), 14, mutedColor), 4)
+                addRow(label("Размер: " + String.format(java.util.Locale.getDefault(), "%.2f МБ", release.size / 1048576.0), 14, mutedColor), 4)
+            }
+            if (busy) {
+                progressView = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    isIndeterminate = !downloading
+                    max = 100
+                    progress = progressPercent
+                    progressTintList = ColorStateList.valueOf(accentColor)
+                    indeterminateTintList = ColorStateList.valueOf(accentColor)
+                }
+                addRow(progressView!!)
+                if (downloading) {
+                    progressText = label("$progressPercent%", 14, accentColor, true)
+                    addRow(progressText!!, 4)
+                }
+            }
+        }
+        body.addRow(result, 20)
+        val file = pendingApk?.takeIf { it.isFile }
+        val release = availableRelease
+        when {
+            file != null -> body.addRow(button("Установить обновление", true, !busy) { install(file) })
+            release != null && release.versionCode > version(installed) ->
+                body.addRow(button("Скачать обновление", true, !busy) { download(release) })
+        }
+        body.addRow(button("Проверить обновления", file == null && (release == null || release.versionCode <= version(installed)), !busy) { check(true) })
+        body.addRow(label("Установка выполняется через установщик Android. Данные приложения сохраняются при обычном обновлении.", 13, mutedColor))
+    }
+
+    private fun changeChannel(beta: Boolean) {
+        if (busy || preferences.getBoolean("beta", true) == beta) return
+        preferences.edit().putBoolean("beta", beta).apply()
+        clearPending()
+        availableRelease = null
+        checkedAt = 0
+        check(true)
+    }
 
     private fun clearPending() {
         pendingApk?.delete()
@@ -64,47 +256,50 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     }
 
     fun checkManually() {
-        if (busy || !canInstall()) return
-        val channels = arrayOf("Stable", "Beta")
-        val selected = if (preferences.getBoolean("beta", true)) 1 else 0
-        AlertDialog.Builder(activity).setTitle("Канал обновлений")
-            .setSingleChoiceItems(channels, selected) { dialog, index ->
-                dialog.dismiss()
-                if (index != selected) {
-                    preferences.edit().putBoolean("beta", index == 1).apply()
-                    clearPending()
-                }
-                pendingApk?.takeIf { it.isFile }?.let { install(it) } ?: check(true)
-            }.setNegativeButton("Отмена", null).show()
+        if (closed || !canInstall()) return
+        if (!busy && pendingApk?.isFile == true) status = "Обновление скачано. Готово к установке."
+        openScreen()
+        if (!busy && checkedAt == 0L && pendingApk?.isFile != true) check(true)
     }
 
     private fun check(manual: Boolean) {
         if (busy || closed) return
         busy = true
+        status = "Проверяем доступные версии…"
+        if (manual) availableRelease = null
+        renderScreen()
         executor.execute {
             val result = runCatching { latest() }
             ui {
                 busy = false
+                checkedAt = System.currentTimeMillis()
                 result.fold(onSuccess = { release ->
-                    if (release.versionCode <= installedVersion()) {
-                        if (manual) message("Установлена последняя версия")
-                    } else if (canInstall()) {
-                        AlertDialog.Builder(activity).setTitle("Доступна версия ${release.versionName}")
-                            .setMessage("Размер: ${(release.size + 1048575) / 1048576} МБ. Установка выполняется через системный установщик Android.")
-                            .setPositiveButton("Скачать") { _, _ -> download(release) }
-                            .setNegativeButton("Позже", null).show()
-                    }
+                    availableRelease = release
+                    status = if (pendingApk?.isFile == true) "Обновление скачано. Готово к установке."
+                        else if (release.versionCode <= installedVersion()) "Установлена последняя версия. Обновление не требуется."
+                        else "Доступно обновление."
+                    if (!manual && release.versionCode > installedVersion() && canInstall()) openScreen()
                 }, onFailure = {
-                    if (manual) message("Не удалось проверить обновления. Проверьте интернет и доступ к репозиторию.")
+                    status = if (it is NoReleaseException) "В этом канале пока нет опубликованных версий."
+                        else "Не удалось проверить обновления. Проверьте подключение к интернету и повторите попытку."
                 })
+                renderScreen()
             }
         }
     }
 
+    private class NoReleaseException : Exception()
+    private class HttpStatusException(val status: Int) : Exception("HTTP $status")
+
     private fun latest(): Release {
         val beta = preferences.getBoolean("beta", true)
         val releases = if (beta) JSONArray(read("$api/releases?per_page=30", "application/vnd.github+json", 2_000_000))
-            else JSONArray().put(JSONObject(read("$api/releases/latest", "application/vnd.github+json", 2_000_000)))
+            else try {
+                JSONArray().put(JSONObject(read("$api/releases/latest", "application/vnd.github+json", 2_000_000)))
+            } catch (error: HttpStatusException) {
+                if (error.status == 404) throw NoReleaseException()
+                throw error
+            }
         var newest: Release? = null
         for (index in 0 until releases.length()) {
             val item = releases.getJSONObject(index)
@@ -132,13 +327,16 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             // Select by build version rather than publication time.
             if (!beta) break
         }
-        return newest ?: error("No update")
+        return newest ?: throw NoReleaseException()
     }
 
     private fun download(release: Release) {
         if (busy || !canInstall()) return
         busy = true
-        message("Загрузка обновления")
+        downloading = true
+        progressPercent = 0
+        status = "Скачивание обновления…"
+        renderScreen()
         executor.execute {
             val result = runCatching {
                 check(directory.exists() || directory.mkdirs())
@@ -147,6 +345,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                 temporary.delete()
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L
+                var reportedPercent = -1
                 val connection = connect(release.apkUrl, "application/octet-stream")
                 try {
                     connection.inputStream.use { input ->
@@ -159,8 +358,22 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                                 require(received <= release.size)
                                 digest.update(buffer, 0, count)
                                 output.write(buffer, 0, count)
+                                val percent = (received * 100 / release.size).toInt()
+                                if (percent != reportedPercent) {
+                                    reportedPercent = percent
+                                    ui {
+                                        progressPercent = percent
+                                        progressView?.progress = percent
+                                        progressText?.text = "$percent%"
+                                    }
+                                }
                             }
                         }
+                    }
+                    ui {
+                        downloading = false
+                        status = "Проверяем контрольную сумму и подпись APK…"
+                        renderScreen()
                     }
                     val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
                     require(received == release.size && actual == release.sha256) { "Invalid checksum" }
@@ -172,15 +385,20 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             }
             ui {
                 busy = false
+                downloading = false
                 result.fold(onSuccess = {
                     pendingApk = it
                     pendingRelease = release
                     preferences.edit().putLong("pending_version", release.versionCode).putString("pending_name", release.versionName)
                         .putString("pending_sha256", release.sha256).putLong("pending_size", release.size)
                         .putString("pending_url", release.apkUrl).apply()
-                    if (canInstall()) install(it)
-                },
-                    onFailure = { message("Обновление не установлено. Проверьте доступ и совпадение подписи APK. Для старой отладочной версии может потребоваться переустановка.") })
+                    status = "Обновление скачано и проверено. Готово к установке."
+                    if (screen?.isShowing != true) message(status)
+                }, onFailure = {
+                    status = "Не удалось скачать или проверить APK. Проверьте интернет и повторите попытку."
+                    if (screen?.isShowing != true) message(status)
+                })
+                renderScreen()
             }
         }
     }
@@ -203,14 +421,17 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private fun install(file: File) {
         if (busy || closed || !canInstall()) return
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(activity).setTitle("Разрешение на установку")
-                .setMessage("Разрешите установку из Party Game, затем снова нажмите «Проверить обновления».")
-                .setPositiveButton("Настройки") { _, _ -> activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))) }
-                .setNegativeButton("Отмена", null).show()
+            status = "Разрешите установку из Party Game в настройках Android, затем снова нажмите «Установить обновление»."
+            renderScreen()
+            runCatching {
+                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
+            }.onFailure { message("Не удалось открыть настройки разрешений.") }
             return
         }
         val release = pendingRelease ?: return
         busy = true
+        status = "Повторная проверка APK перед установкой…"
+        renderScreen()
         executor.execute {
             val valid = runCatching {
                 require(file.length() == release.size)
@@ -230,14 +451,17 @@ internal class UpdateManager(private val activity: Activity, private val canInst
                 busy = false
                 if (!valid) {
                     clearPending()
-                    message("Проверка обновления не пройдена. Скачайте его повторно.")
+                    status = "Проверка обновления не пройдена. Скачайте его повторно."
+                    if (screen?.isShowing != true) message(status)
                 } else if (canInstall()) {
-                    val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", file)
+                    status = "Обновление готово. Подтвердите установку в Android."
                     runCatching {
+                        val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", file)
                         activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                    }.onFailure { message("Не удалось открыть установщик. Повторите проверку обновлений.") }
+                    }.onFailure { status = "Не удалось открыть установщик. Повторите установку." }
                 }
+                renderScreen()
             }
         }
     }
@@ -273,7 +497,7 @@ internal class UpdateManager(private val activity: Activity, private val canInst
             if (status in 200..299) return connection
             val location = connection.getHeaderField("Location")
             connection.disconnect()
-            require(status in 300..399 && location != null) { "HTTP $status" }
+            if (status !in 300..399 || location == null) throw HttpStatusException(status)
             url = URL(url, location)
         }
         error("Too many redirects")
@@ -284,5 +508,5 @@ internal class UpdateManager(private val activity: Activity, private val canInst
     private fun installedVersion(): Long = version(activity.packageManager.getPackageInfo(activity.packageName, 0))
     private fun message(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
     private fun ui(action: () -> Unit) = activity.runOnUiThread { if (!closed && !activity.isFinishing && !activity.isDestroyed) action() }
-    fun close() { closed = true; executor.shutdownNow() }
+    fun close() { closed = true; screen?.dismiss(); executor.shutdownNow() }
 }

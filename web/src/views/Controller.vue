@@ -12,8 +12,8 @@ import Modal from '../components/Modal.vue'
 import UiStatus from '../components/UiStatus.vue'
 import { rank, invitationCode } from '../state.js'
 import { games, gameInfo, gameTitle, gameUi } from '../games.js'
-const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean,loadHistory:Function})
-const emit=defineEmits(['command'])
+const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean,loadHistory:Function,settingsRequest:Number})
+const emit=defineEmits(['command','close-room'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
 try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Number(localStorage.getItem('party-avatar'))||0}catch{}
 const ready=computed(()=>!props.pending&&props.online)
@@ -33,7 +33,7 @@ function send(action,fields={}) {
 }
 const history=ref([]),historyLoading=ref(false),historyFailed=ref(false)
 async function open(which){
-  if(which==='music')volume.value=props.state.musicVolume
+  if(which==='room-settings')volume.value=props.state.musicVolume
   modal.value=which
   if(which!=='history')return
   history.value=[]
@@ -48,7 +48,8 @@ async function open(which){
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
-watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'].includes(modal.value))modal.value=''})
+watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games','room-settings'].includes(modal.value))modal.value=''})
+watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
 </script>
 <template>
   <form v-if="!me&&!administrator" class="panel join-panel" @submit.prevent="send('join',{name:name.trim(),code,avatar})">
@@ -68,12 +69,6 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
       <template v-if="me.host">
         <UiButton v-if="games.length" icon="star" @click="open('games')">Выбрать игру · {{selectedGame?.title || "Party Game"}}</UiButton>
-        <div class="admin-tools">
-          <UiButton v-if="selectedSettings" icon="settings" @click="open('settings')">Настройки</UiButton>
-          <UiButton :icon="state.locked?'lock':'unlock'" :disabled="!ready" @click="send('lock',{locked:!state.locked})">{{state.locked?'Закрыто':'Открыто'}}</UiButton>
-          <UiButton icon="music" @click="open('music')">Музыка</UiButton>
-          <UiButton icon="history" @click="open('history')">История</UiButton>
-        </div>
         <div v-if="selectedGame" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/>
       </template>
       <div v-else class="action-footer"><UiStatus :icon="selectedGame ? 'timer' : 'star'" :message="selectedGame ? 'Ожидаем начала игры' : 'Пока нет доступных игр'"/><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
@@ -93,7 +88,6 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
           <UiButton v-if="canManageRound" :icon="state.paused?'play':'pause'" :disabled="!ready" @click="send(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
           <UiButton v-if="state.phase==='QUESTION'&&canSkipRound" icon="skip" :disabled="!ready" @click="send('skip')">Пропустить</UiButton>
           <UiButton v-else-if="state.phase==='REVEAL'" variant="primary" icon="arrow" :disabled="!ready||state.paused" @click="send('next')">{{state.round===state.total?'Итоги':'Далее'}}</UiButton>
-          <UiButton variant="icon" icon="music" label="Музыка" @click="open('music')"/>
           <UiButton variant="icon" class="end-game-button" icon="stop" label="Завершить игру" @click="open('reset')"/>
         </div>
       </template>
@@ -103,12 +97,30 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
   <Modal v-if="modal==='games'" title="Выберите игру" @close="modal=''">
     <div class="game-catalog"><button v-for="game in games" :key="game.id" type="button" class="game-catalog-item" :class="{selected:selectedGame?.id===game.id}" :disabled="!ready" @click="confirm('selectGame',{mode:game.id})"><span class="game-catalog-icon"><Icon :name="game.icon" size="26"/></span><span><strong>{{game.title}}</strong><small>{{game.maximum===game.minimum?game.minimum:game.minimum+'–'+(game.maximum||8)}} игроков · {{game.description}}</small></span><Icon v-if="selectedGame?.id===game.id" name="check"/></button></div>
   </Modal>
-  <Modal v-if="modal==='settings' && selectedSettings" :title="selectedSettings.title" @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="confirm(selectedSettings.action,$event)"/></Modal>
-  <Modal v-if="modal==='music'" title="Музыка телевизора" @close="modal=''">
-    <label class="switch-row"><span>Музыка</span><input type="checkbox" class="switch" :checked="state.musicEnabled" :disabled="!ready" @change="send('music',{enabled:$event.target.checked,volume:state.musicVolume})"></label>
-    <label class="field mt-4">Громкость · {{volume}}%<input v-model.number="volume" type="range" min="0" max="100" step="5" :disabled="!ready" @change="send('music',{enabled:state.musicEnabled,volume})"></label>
+  <Modal v-if="modal==='settings' && selectedSettings" :title="selectedSettings.title" @close="open('room-settings')"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);open('room-settings')"/></Modal>
+  <Modal v-if="modal==='room-settings' && me?.host" title="Настройки комнаты" @close="modal=''">
+    <div class="room-settings">
+      <section v-if="state.phase==='LOBBY'" class="settings-section">
+        <h3>Подключение</h3>
+        <label class="switch-row"><span>Разрешить вход игроков</span><input type="checkbox" class="switch" :checked="!state.locked" :disabled="!ready" @change="send('lock',{locked:!$event.target.checked})"></label>
+        <small>{{state.locked?'Новые игроки не могут войти.':'Новые игроки могут подключаться.'}}</small>
+      </section>
+      <section class="settings-section">
+        <h3>Звук телевизора</h3>
+        <label class="switch-row"><span>Музыка</span><input type="checkbox" class="switch" :checked="state.musicEnabled" :disabled="!ready" @change="send('music',{enabled:$event.target.checked,volume:state.musicVolume})"></label>
+        <label class="field">Громкость · {{volume}}%<input v-model.number="volume" type="range" min="0" max="100" step="5" :disabled="!ready" @change="send('music',{enabled:state.musicEnabled,volume})"></label>
+      </section>
+      <section v-if="state.phase==='LOBBY'" class="settings-section">
+        <h3>Игры</h3>
+        <UiButton v-if="selectedSettings" icon="settings" @click="open('settings')">Настройки игры</UiButton>
+        <UiButton icon="history" :disabled="!ready" @click="open('history')">История игр</UiButton>
+      </section>
+      <section v-if="administrator" class="settings-section">
+        <UiButton variant="danger" icon="logout" @click="emit('close-room')">Закрыть комнату</UiButton>
+      </section>
+    </div>
   </Modal>
-  <Modal v-if="modal==='history'" title="История игр" @close="modal=''">
+  <Modal v-if="modal==='history'" title="История игр" @close="open('room-settings')">
     <UiStatus v-if="historyLoading" variant="loading" message="Загрузка истории…"/>
     <UiStatus v-else-if="historyFailed" variant="error" message="Не удалось загрузить историю"><UiButton @click="open('history')">Повторить</UiButton></UiStatus>
     <UiStatus v-else-if="!history.length" icon="history" message="Завершённых игр пока нет"/>

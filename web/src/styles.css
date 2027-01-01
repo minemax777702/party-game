@@ -95,7 +95,6 @@ img,svg{display:block}
 .qr img{width:188px;height:188px;max-width:100%;object-fit:contain}
 .room-summary{display:flex;flex-wrap:wrap;gap:12px;border-top:1px solid var(--stroke);padding-top:13px;margin-top:13px;color:var(--muted);font-size:12px}
 .room-summary span,.tv-game-meta span{display:inline-flex;align-items:center;gap:6px}
-.admin-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .action-footer{display:flex;flex-direction:column;align-items:center;gap:7px;padding-top:4px}
 .action-footer small{text-align:center}
 .timer-block{width:106px;flex:none;color:var(--accent)}
@@ -293,3 +292,14 @@ body:not(.tv-mode) .shell{padding-bottom:max(24px,env(safe-area-inset-bottom))}
 @keyframes status-spin{to{transform:rotate(360deg)}}
 @keyframes modal-appear{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 .television .ui-status.empty-state{font-size:18px}
+
+/* The mobile header stays visible while the room content scrolls. */
+body:not(.tv-mode) .app-header{position:sticky;top:0;z-index:20;background:var(--bg);height:64px;margin-bottom:12px;border-bottom:1px solid var(--stroke)}
+body:not(.tv-mode) .shell{padding-top:0}
+.room-settings{display:flex;flex-direction:column;gap:12px}
+.settings-section{display:flex;flex-direction:column;gap:8px;padding:14px;background:var(--surface);border:1px solid var(--stroke);border-radius:14px}
+.settings-section h3{font-size:14px;color:var(--muted)}
+.settings-section .switch-row{gap:12px}
+.settings-section .switch{margin:0}
+.settings-section .ui-button{justify-content:flex-start;background:var(--panel)}
+.settings-section .ui-button--danger{background:#4b282c}

@@ -30,7 +30,7 @@ try {
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
     const state={protocolVersion:1,type:'state',roomId:'room',gameId:'',sequence:1,phase:'LOBBY',round:0,total:0,paused:false,remaining:0,players:[...players],mode:'',games:[],party:null,code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[]}
-    if(role==='tv' && width===1280){
+    if((role==='tv' && width===1280) || role==='host'){
       for(let index=1;index<=7;index++){
         state.players.push({id:'player-'+index,name:'Игрок '+index+' с длинным именем',connected:index!==7,avatar:index})
       }
@@ -64,8 +64,8 @@ try {
     }
     await page.getByText(/нет доступных игр/i).first().waitFor()
     if(role==='host'){
-      const closeRoom=page.getByRole('button',{name:'Закрыть комнату'})
-      const closeBounds=await closeRoom.boundingBox()
+      const settingsButton=page.getByRole('button',{name:'Настройки комнаты'})
+      const closeBounds=await settingsButton.boundingBox()
       assert.ok(closeBounds.width>=48 && closeBounds.height>=48)
       await page.evaluate(()=>{
         Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.copiedRoomValue=value}}})
@@ -77,7 +77,16 @@ try {
       await page.getByText('Адрес скопирован').waitFor()
       assert.equal(await page.evaluate(()=>window.copiedRoomValue),origin+'/tv')
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
-      await page.getByRole('button',{name:'История'}).click()
+      assert.equal(await page.getByRole('button',{name:'История игр'}).count(),0)
+      await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight))
+      const headerBounds=await page.locator('.app-header').boundingBox()
+      assert.ok(Math.abs(headerBounds.y)<=1,'Mobile header must stay visible')
+      await settingsButton.click()
+      await page.getByRole('dialog',{name:'Настройки комнаты'}).waitFor()
+      await page.getByRole('checkbox',{name:'Разрешить вход игроков'}).waitFor()
+      await page.getByRole('checkbox',{name:'Музыка'}).waitFor()
+      await page.getByRole('button',{name:'Закрыть комнату'}).waitFor()
+      await page.getByRole('button',{name:'История игр'}).click()
       await page.getByText('Запись истории').waitFor()
       const modalBounds=await page.getByRole('dialog').boundingBox()
       assert.ok(modalBounds.y>=0 && modalBounds.y+modalBounds.height<=height+1)
