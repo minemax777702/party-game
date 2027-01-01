@@ -13,10 +13,10 @@ export function playerStatus(party, player) {
 }
 export function feedback(last) {
   switch(last){
-    case 'Да': return {text:'Ответ: да!',kind:'positive'}
+    case 'Да':
+    case 'Неверная догадка': return null
     case 'Нет': return {text:'Ответ: нет',kind:'neutral'}
     case 'Не знаю / нет большинства': return {text:'Нет однозначного ответа',kind:'neutral'}
-    case 'Неверная догадка': return {text:'Не в этот раз!',kind:'neutral'}
     case 'Догадка не подтверждена': return {text:'Догадку не подтвердили',kind:'neutral'}
     case 'Время хода истекло': return {text:'Время вышло!',kind:'neutral'}
     case 'Нет ответов — ход передан': return {text:'Переходим к следующему игроку',kind:'neutral'}

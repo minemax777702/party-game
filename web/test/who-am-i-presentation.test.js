@@ -16,8 +16,9 @@ test('progress reflects submitted answers and manual assignment',()=>{
   assert.equal(playerStatus({step:'vote',votes:[]},{id:'p',connected:true}).kind,'waiting')
   assert.equal(playerStatus({step:'assign',assigned:['p']},{id:'p',connected:true}).kind,'ready')
 })
-test('answer feedback does not promise another question when turn limits apply',()=>{
-  assert.deepEqual(feedback('Да'),{text:'Ответ: да!',kind:'positive'})
+test('redundant positive answer and incorrect guess feedback are hidden',()=>{
+  assert.equal(feedback('Да'),null)
+  assert.equal(feedback('Неверная догадка'),null)
   assert.deepEqual(feedback('Нет'),{text:'Ответ: нет',kind:'neutral'})
   assert.equal(feedback(''),null)
 })
