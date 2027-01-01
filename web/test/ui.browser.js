@@ -42,7 +42,7 @@ try {
     await page.route('**/api/command',async route=>{
       const request=route.request().postDataJSON()
       assert.equal(request.protocolVersion,1)
-      if(request.action==='join'){state.players.push({id:'guest',name:request.name,connected:true,avatar:0});state.sequence++;await route.fulfill({json:{protocolVersion:1,id:'guest',token:'guest',state}})}
+      if(request.action==='join'){assert.equal(request.avatar,1);state.players.push({id:'guest',name:request.name,connected:true,avatar:request.avatar});state.sequence++;await route.fulfill({json:{protocolVersion:1,id:'guest',token:'guest',state}})}
       else if(request.action==='history') await route.fulfill({json:{protocolVersion:1,history:[{gameId:'history-test',mode:'example',date:0,rounds:1,players:[{id:'host',name:'Запись истории',participating:true,score:10}]}]}})
       else await route.fulfill({json:{protocolVersion:1,ok:true,state}})
     })
@@ -54,10 +54,20 @@ try {
       assert.equal(await page.getByRole('button',{name:'Полноэкранный режим'}).evaluate(button=>button===document.activeElement),true)
       const bounds=await page.locator('.television').boundingBox()
       assert.ok(bounds.x>=-1 && bounds.y>=-1 && bounds.x+bounds.width<=width+1 && bounds.y+bounds.height<=height+1)
+      const qr=page.getByRole('img',{name:'QR-код подключения'})
+      assert.equal(await qr.evaluate(image=>image.offsetWidth),490)
+      const qrBounds=await qr.boundingBox()
+      const welcome=await page.locator('.tv-welcome').boundingBox()
+      const details=await page.locator('.tv-welcome .room-details').boundingBox()
+      assert.ok(qrBounds.x>=details.x+details.width-1,'QR must not overlap connection details')
+      assert.ok(qrBounds.y>=welcome.y&&qrBounds.y+qrBounds.height<=welcome.y+welcome.height+1,'QR must fit lobby panel')
+      assert.ok(qrBounds.x+qrBounds.width<=welcome.x+welcome.width+1)
     }else{
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
     }
     if(role==='play'){
+      assert.equal(await page.getByRole('button',{name:'Аватар 1 — занят',exact:true}).isDisabled(),true)
+      assert.equal(await page.getByRole('button',{name:'Аватар 2',exact:true}).getAttribute('aria-pressed'),'true')
       await page.getByPlaceholder('Например, Алексей').fill('Гость')
       await page.getByRole('button',{name:'Подключиться'}).click()
       await page.getByRole('heading',{name:'Лобби'}).waitFor()

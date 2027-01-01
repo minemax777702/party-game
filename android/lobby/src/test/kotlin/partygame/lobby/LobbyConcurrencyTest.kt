@@ -36,6 +36,7 @@ class LobbyConcurrencyTest {
         check(sessions.map { it.playerId }.toSet().size == 7)
         check(sessions.map { it.token }.toSet().size == 7)
         check(lobby.snapshot().players.size == 8)
+        check(lobby.snapshot().players.map { it.avatar }.toSet().size == 8)
         check(lobby.checkpoint().members.size == 8)
     }
 

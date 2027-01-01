@@ -40,7 +40,7 @@ async function copy(value, label) {
       <div class="room-address"><span class="eyebrow">{{ administrator ? 'Экран телевизора' : 'Подключение с телефона' }}</span><strong>{{ administrator ? state.joinUrl.replace(/\/play$/, '/tv') : state.joinUrl }}</strong></div>
       <small v-if="!administrator" class="room-scan-hint">Код уже включён в QR</small>
     </div>
-    <div v-if="!administrator" class="qr"><img :src="'/qr?room='+state.roomId" alt="QR-код подключения" width="280" height="280"></div>
+    <div v-if="!administrator" class="qr"><img :src="'/qr?room='+state.roomId" alt="QR-код подключения" width="560" height="560"></div>
     <span v-else class="room-tv-icon"><Icon name="screen" size="28"/></span>
   </section>
   <div v-if="administrator" class="room-copy-actions">

@@ -19,6 +19,7 @@ class Lobby(hostName: String, private val capacity: Int = 8, saved: LobbyCheckpo
     private val members = linkedMapOf<String, Member>()
     private var phase = LobbyPhase.WAITING
     private var revision = 0L
+    private val avatarCount = maxOf(8, capacity)
     var locked = false
         private set
 
@@ -30,9 +31,15 @@ class Lobby(hostName: String, private val capacity: Int = 8, saved: LobbyCheckpo
             hostSession = addMember(validateName(hostName), true)
         } else {
             require(saved.members.size in 1..capacity && saved.members.count { it.player.isHost } == 1)
+            val retained = mutableSetOf<Int>()
+            val uniqueAvatars = saved.members.associate { entry ->
+                val avatar = entry.player.avatar
+                entry.player.id to (if (avatar in 0 until avatarCount && retained.add(avatar)) avatar else null)
+            }
             saved.members.forEach { entry ->
                 require(entry.player.id == entry.session.playerId)
-                members[entry.player.id] = Member(entry.player.copy(connected = entry.player.isHost), entry.session.token)
+                val avatar = uniqueAvatars[entry.player.id] ?: (0 until avatarCount).first { it !in retained }.also { retained.add(it) }
+                members[entry.player.id] = Member(entry.player.copy(connected = entry.player.isHost, avatar = avatar), entry.session.token)
             }
             hostSession = saved.members.single { it.player.isHost }.session
             phase = saved.phase
@@ -130,7 +137,10 @@ class Lobby(hostName: String, private val capacity: Int = 8, saved: LobbyCheckpo
     private fun addMember(name: String, isHost: Boolean, avatar: Int = 0): PlayerSession {
         val id = UUID.randomUUID().toString()
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        members[id] = Member(Player(id, name, isHost, true, avatar.coerceIn(0, 7)), token)
+        val occupied = members.values.mapTo(mutableSetOf()) { it.player.avatar }
+        val assigned = if (avatar in 0 until avatarCount && avatar !in occupied) avatar
+            else (0 until avatarCount).first { it !in occupied }
+        members[id] = Member(Player(id, name, isHost, true, assigned), token)
         revision++
         return PlayerSession(id, token)
     }

@@ -17,6 +17,13 @@ const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Bo
 const emit=defineEmits(['command','close-room'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
 try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Number(localStorage.getItem('party-avatar'))||0}catch{}
+const avatarOptions=Array.from({length:8},(_,index)=>index)
+const occupiedAvatars=computed(()=>new Set(props.state.players.map(player=>player.avatar)))
+const availableAvatars=computed(()=>avatarOptions.filter(value=>!occupiedAvatars.value.has(value)))
+watch([availableAvatars,()=>props.me],([available,me])=>{
+  if(me)return
+  if(!available.includes(avatar.value))avatar.value=available[0]??null
+},{immediate:true})
 const ready=computed(()=>!props.pending&&props.online)
 const participants=computed(()=>props.state.players.filter(p=>p.participating))
 const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.rank)
@@ -68,14 +75,14 @@ watch(()=>props.state.phase,()=>{settingsTarget.value=null;if(['kick','settings'
 watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
 </script>
 <template>
-  <form v-if="!me&&!administrator" class="panel join-panel" @submit.prevent="send('join',{name:name.trim(),code,avatar})">
+  <form v-if="!me&&!administrator" class="panel join-panel" @submit.prevent="avatar!==null&&ready&&gameOpen&&send('join',{name:name.trim(),code,avatar})">
     <div class="join-emblem"><Icon name="users" size="29"/></div>
     <div><span class="eyebrow accent-text">Party Game</span><h1>Войти в комнату</h1></div>
     <label class="field">Ваше имя<input v-model="name" maxlength="24" autocomplete="nickname" placeholder="Например, Алексей" required></label>
-    <div class="avatar-picker"><span class="field-caption">Аватар</span><div class="avatar-grid"><button v-for="index in 8" :key="index" type="button" class="avatar-choice" :class="{selected:avatar===index-1}" :aria-label="'Аватар '+index" :aria-pressed="avatar===index-1" @click="avatar=index-1"><Avatar :value="index-1"/></button></div></div>
+    <div class="avatar-picker"><span class="field-caption">Аватар</span><div class="avatar-grid"><button v-for="value in avatarOptions" :key="value" type="button" class="avatar-choice" :class="{selected:avatar===value}" :aria-label="'Аватар '+(value+1)+(occupiedAvatars.has(value)?' — занят':'')" :aria-pressed="avatar===value" :disabled="occupiedAvatars.has(value)" @click="avatar=value"><Avatar :value="value"/></button></div></div>
     <label class="field">Код комнаты<input v-model="code" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="0000" required class="code-input"></label>
     <p v-if="!gameOpen" class="form-warning">Подключение временно закрыто</p>
-    <UiButton variant="primary" icon="arrow" type="submit" :disabled="!ready||!gameOpen||!name.trim()||!/^[0-9]{4}$/.test(code)">{{pending ? "Подключение…" : "Подключиться"}}</UiButton>
+    <UiButton variant="primary" icon="arrow" type="submit" :disabled="!ready||!gameOpen||avatar===null||!name.trim()||!/^[0-9]{4}$/.test(code)">{{pending ? "Подключение…" : "Подключиться"}}</UiButton>
   </form>
   <UiStatus v-else-if="!me" panel variant="error" icon="info" title="Комната недоступна" message="Откройте комнату заново в приложении."/>
   <template v-else>
