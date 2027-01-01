@@ -48,7 +48,7 @@ function description(group){
       </fieldset>
       <label v-if="group.key==='assignment'" class="field rule-category">
         Категория случайных персонажей
-        <select v-model="settings.category" :disabled="disabled"><option value="all">Все категории</option><option value="people">Известные люди</option><option value="fiction">Персонажи</option><option value="animals">Животные</option><option value="jobs">Профессии</option><option value="objects">Предметы</option></select>
+        <select v-model="settings.category" :disabled="disabled"><option value="all">Все категории</option><option value="people">Известные люди</option><option value="fiction">Персонажи кино, мультфильмов и игр</option><option value="fairy">Сказочные персонажи</option><option value="animals">Животные</option><option value="jobs">Профессии</option><option value="objects">Предметы</option></select>
         <small v-if="settings.assignment==='players'">Используется, если игрок не успеет придумать персонажа.</small>
       </label>
       </template>

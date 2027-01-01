@@ -16,7 +16,7 @@ class WhoAmICardsTest {
                 cards
             }
         }
-        assertEquals(1138, all.size)
+        assertEquals(1374, all.size)
         assertEquals(all.size, all.map { it.lowercase(java.util.Locale.ROOT).replace('ё', 'е') }.toSet().size)
     }
 
