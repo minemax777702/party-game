@@ -61,7 +61,7 @@ jobs:
             test "$result" -gt 0 || { echo "::error::Missing successful $workflow for $qualification_sha"; exit 1; }
           done
       - name: Cache npm downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-node22-${{ hashFiles('web/package.json', 'web/package-lock.json') }}
@@ -69,7 +69,7 @@ jobs:
       - name: Cache installed web dependencies
         id: web-dependencies
         if: ${{ hashFiles('web/package-lock.json') != '' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: web/node_modules
           key: web-modules-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('web/package-lock.json', 'web/package.json') }}
@@ -101,7 +101,7 @@ jobs:
           test -s web/dist/index.html
       - name: Cache Chromium
         id: chromium-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/package-lock.json', 'web/package.json') }}
