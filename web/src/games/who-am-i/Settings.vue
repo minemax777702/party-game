@@ -33,8 +33,9 @@ function description(group){
 </script>
 <template>
   <form class="settings-form who-settings" @submit.prevent="emit('save',{...settings})">
-    <p class="settings-intro">Настройте правила перед началом игры.</p>
-    <template v-for="group in groups" :key="group.key">
+    <div class="rule-scroll">
+      <p class="settings-intro">Настройте правила перед началом игры.</p>
+      <template v-for="group in groups" :key="group.key">
       <fieldset class="rule-group" :disabled="disabled">
         <legend>{{group.title}}</legend>
         <div class="rule-options" :class="{'rule-options-stacked':group.key==='finish'||group.key==='questions'}">
@@ -50,12 +51,15 @@ function description(group){
         <select v-model="settings.category" :disabled="disabled"><option value="all">Все категории</option><option value="people">Известные люди</option><option value="fiction">Персонажи</option><option value="animals">Животные</option><option value="jobs">Профессии</option><option value="objects">Предметы</option></select>
         <small v-if="settings.assignment==='players'">Используется, если игрок не успеет придумать персонажа.</small>
       </label>
-    </template>
+      </template>
+    </div>
     <div class="rule-save"><UiButton variant="primary" icon="check" type="submit" :disabled="disabled">Сохранить настройки</UiButton></div>
   </form>
 </template>
 <style scoped>
-.who-settings{gap:20px;min-width:0}
+.who-settings{display:flex;flex-direction:column;flex:1 1 auto;gap:0;min-width:0;min-height:0;overflow:hidden}
+.rule-scroll{display:flex;flex-direction:column;gap:16px;flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:16px;scroll-padding:8px}
+.rule-scroll>*{flex:none}
 .settings-intro,.rule-description,.rule-category small{font-size:13px;font-weight:400;line-height:1.45;color:var(--muted);margin:0}
 .rule-group{display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0}
 .rule-group legend{padding:0 0 9px;font-size:15px;font-weight:700;color:#f4f5f7}
@@ -66,6 +70,7 @@ function description(group){
 .rule-option.is-active{border-color:var(--accent);background:#c5f47718;color:var(--accent)}
 .rule-options-stacked .rule-option{flex-basis:100%;justify-content:flex-start;text-align:left}
 .rule-group:disabled .rule-option{opacity:.65;cursor:default}
-.rule-save{position:sticky;bottom:-18px;padding:12px 0 0;background:#1a1e29;z-index:1}
+.rule-save{flex:none;padding:10px 16px 14px;background:#1a1e29;border-top:1px solid var(--stroke)}
+@media(max-height:420px){.rule-save{padding:6px 12px}.rule-scroll{padding:12px;gap:12px}}
 .rule-save>*{width:100%}
 </style>

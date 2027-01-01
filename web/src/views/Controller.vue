@@ -116,7 +116,7 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
       <section v-if="state.phase==='REVEAL'&&!selectedUi.ownsResults" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
     </template>
   </template>
-  <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
+  <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" contained @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
   <Modal v-if="modal==='room-settings' && me?.host" title="Настройки комнаты" @close="modal=''">
     <div class="room-settings">
       <section v-if="state.phase==='LOBBY'" class="settings-section">

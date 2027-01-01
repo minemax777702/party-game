@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import UiButton from './UiButton.vue'
-defineProps({ title: String })
+defineProps({ title: String, contained: Boolean })
 const emit = defineEmits(['close'])
 const dialog = ref(null)
 let previousFocus
@@ -26,10 +26,12 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <div class="modal-backdrop" @click.self="emit('close')">
-    <section ref="dialog" class="modal-card" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1">
-      <header class="modal-header"><h2>{{title}}</h2><UiButton variant="icon" icon="close" label="Закрыть" @click="emit('close')"/></header>
-      <div class="modal-body"><slot/></div>
-    </section>
-  </div>
+  <Teleport to="body">
+    <div class="modal-backdrop" @click.self="emit('close')">
+      <section ref="dialog" class="modal-card" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1">
+        <header class="modal-header"><h2>{{title}}</h2><UiButton variant="icon" icon="close" label="Закрыть" @click="emit('close')"/></header>
+        <div class="modal-body" :class="{'modal-body-contained':contained}"><slot/></div>
+      </section>
+    </div>
+  </Teleport>
 </template>
