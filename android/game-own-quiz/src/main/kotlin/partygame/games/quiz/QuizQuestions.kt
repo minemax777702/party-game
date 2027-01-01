@@ -5,7 +5,10 @@ import java.util.Locale
 
 internal data class QuizQuestion(
     val prompt: String, val answers: List<String>, val kind: String = "normal",
-    val parts: List<QuizQuestion> = emptyList()
+    val parts: List<QuizQuestion> = emptyList(),
+    val media: List<QuizMediaRef> = emptyList(),
+    val answerMedia: List<QuizMediaRef> = emptyList(),
+    val explanation: String = ""
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }

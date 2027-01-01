@@ -7,6 +7,6 @@ import java.io.File
 
 internal object GameRegistrations {
     val factories: Map<String, (File) -> RegisteredGame> = mapOf(
-        "own-quiz" to { OwnQuizGame.create(SystemClock::elapsedRealtime) }
+        "own-quiz" to { OwnQuizGame.create(SystemClock::elapsedRealtime, directory = it) }
     )
 }

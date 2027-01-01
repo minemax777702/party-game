@@ -58,6 +58,22 @@ class OwnQuizGameTest {
         assertThrows(IllegalArgumentException::class.java) { f.choose() }
     }
 
+    @Test fun ambiguousAnswerCanBeAcceptedByMajorityWithoutLeakingRightAnswer() {
+        val f = Fixture(QuizSettings(rounds=1,categories=3,questions=3,specials=false,review=true))
+        f.choose()
+        f.expire()
+        f.send("a", "quizBuzz")
+        f.send("a", "quizAnswer", "text" to "столица Италии — Рим")
+        assertEquals("review", f.step)
+        assertNull(f.party["answer"])
+        assertThrows(IllegalStateException::class.java) { f.send("a", "quizReview", "text" to "yes") }
+        f.send("b", "quizReview", "text" to "yes")
+        assertThrows(IllegalStateException::class.java) { f.send("b", "quizReview", "text" to "yes") }
+        f.send("c", "quizReview", "text" to "yes")
+        assertEquals(100, f.score("a"))
+        assertEquals("reveal", f.step)
+    }
+
     @Test fun negativeScoresCanBeDisabled() {
         val f = Fixture(QuizSettings(rounds=1,categories=3,questions=3,specials=false,negative=false))
         f.choose()
@@ -80,6 +96,9 @@ class OwnQuizGameTest {
             f.expire()
             f.expire()
         }
+        assertEquals("finalThemes", f.step)
+        assertNull(f.party["question"])
+        repeat(2) { f.expire() }
         assertEquals("finalStake", f.step)
         assertNull(f.party["question"])
         assertThrows(IllegalArgumentException::class.java) { f.send("a", "quizStake", "value" to 101) }

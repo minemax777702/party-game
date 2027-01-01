@@ -12,6 +12,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import partygame.lobby.LobbyPhase
 import java.io.File
+import partygame.game.GamePackageSupport
+import partygame.game.GameMedia
 import partygame.lobby.Lobby
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -43,6 +45,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
     }
     private val stopping = java.util.concurrent.atomic.AtomicBoolean(false)
     private val assetPattern = Regex("/assets/[A-Za-z0-9._-]+\\.(js|css|ogg)")
+    private val packageBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mediaPattern = Regex("/game-media/([a-z0-9-]{1,64})/([a-f0-9]{32})")
     private val pagePaths = setOf("/", "/tv", "/play", "/host")
     private val roomId = UUID.randomUUID().toString()
     private var sequence = 0L
@@ -214,6 +218,8 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                         if (stopping.get()) json(JSONObject().put("error", "Сервер остановлен"), Response.Status.SERVICE_UNAVAILABLE)
                         else json(state())
                     }
+                session.method == Method.POST && session.uri == "/api/game-package" -> importGamePackage(session)
+                (session.method == Method.GET || session.method == Method.HEAD) && mediaPattern.matches(session.uri) -> gameMedia(session)
                 session.method == Method.POST && session.uri == "/api/command" -> {
                     val origin = session.headers["origin"]
                     require(origin == null || origin == expectedOrigin) { "Недопустимый источник" }
@@ -278,6 +284,106 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
         } catch (error: Exception) {
             json(JSONObject().put("error", error.message?.takeIf { error is IllegalArgumentException || error is IllegalStateException } ?: "Ошибка запроса"), Response.Status.BAD_REQUEST)
+        }
+    }
+
+    private fun importGamePackage(session: IHTTPSession): Response {
+        val origin = session.headers["origin"]
+        require(origin == null || origin == expectedOrigin) { "Недопустимый источник" }
+        require(session.headers["transfer-encoding"] == null &&
+            session.headers["content-type"]?.substringBefore(';')?.trim() == "application/octet-stream") { "Ожидается бинарный пакет" }
+        val length = session.headers["content-length"]?.toLongOrNull() ?: -1
+        require(length in 1..(24L * 1024 * 1024)) { "Пакет должен быть не больше 24 МБ" }
+        val id = session.headers["x-party-id"].orEmpty()
+        val token = session.headers["x-party-token"].orEmpty()
+        val mode = session.headers["x-party-mode"].orEmpty()
+        require(identifierPattern.matches(id) && tokenPattern.matches(token))
+        val credentials = JSONObject().put("id", id).put("token", token)
+        fun authorizedGame(): GamePackageSupport {
+            check(!stopping.get()) { "Сервер остановлен" }
+            require(authenticatedSession(credentials).playerId == hostSession.playerId) { "Только администратор" }
+            check(lobby.snapshot().phase == LobbyPhase.WAITING && mode == selectedMode) { "Выбранная игра изменилась" }
+            return selectedGame() as? GamePackageSupport ?: error("Игра не поддерживает импорт пакетов")
+        }
+        synchronized(lock) { authorizedGame() }
+        check(packageBusy.compareAndSet(false, true)) { "Другой пакет уже загружается" }
+        var temporary: File? = null
+        try {
+            val upload = File.createTempFile("party-package-", ".tmp", checkpointFile.parentFile)
+            temporary = upload
+            upload.outputStream().use { output ->
+                val buffer = ByteArray(32 * 1024)
+                var remaining = length
+                while (remaining > 0) {
+                    val count = session.inputStream.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    require(count > 0) { "Загрузка прервана" }
+                    output.write(buffer, 0, count)
+                    remaining -= count
+                }
+            }
+            return synchronized(lock) {
+                val game = authorizedGame()
+                upload.inputStream().use(game::importPackage)
+                roomDirty = true
+                val snapshot = state()
+                runCatching { saveRoom(true) }
+                broadcastState(snapshot)
+                json(JSONObject().put("ok", true).put("state", snapshot))
+            }
+        } finally {
+            temporary?.delete()
+            packageBusy.set(false)
+        }
+    }
+
+    private fun gameMedia(session: IHTTPSession): Response {
+        val match = requireNotNull(mediaPattern.matchEntire(session.uri))
+        val mode = match.groupValues[1]
+        val id = match.groupValues[2]
+        val resource: GameMedia = synchronized(lock) {
+            if (mode != selectedMode) null else (registeredGames[mode] as? GamePackageSupport)?.media(id)
+        } ?: return json(JSONObject().put("error", "Материал недоступен"), Response.Status.NOT_FOUND)
+        val length = resource.file.length()
+        if (length <= 0) return json(JSONObject().put("error", "Материал недоступен"), Response.Status.NOT_FOUND)
+        var start = 0L
+        var end = length - 1
+        val range = session.headers["range"]
+        if (range != null) {
+            val bounds = Regex("bytes=([0-9]*)-([0-9]*)").matchEntire(range)
+            val first = bounds?.groupValues?.get(1).orEmpty()
+            val last = bounds?.groupValues?.get(2).orEmpty()
+            val valid = bounds != null && (first.isNotEmpty() || last.isNotEmpty()) &&
+                (first.isEmpty() || first.toLongOrNull() != null) && (last.isEmpty() || last.toLongOrNull() != null)
+            if (valid) {
+                if (first.isEmpty()) start = (length - (last.toLongOrNull() ?: 0)).coerceAtLeast(0)
+                else {
+                    start = first.toLong()
+                    end = minOf(last.toLongOrNull() ?: end, end)
+                }
+            }
+            if (!valid || start !in 0 until length || end < start) {
+                val status = object : Response.IStatus {
+                    override fun getRequestStatus() = 416
+                    override fun getDescription() = "416 Range Not Satisfiable"
+                }
+                return newFixedLengthResponse(status, "text/plain", "").apply {
+                    addHeader("Content-Range", "bytes */$length")
+                }
+            }
+        }
+        val stream = resource.file.inputStream()
+        try {
+            stream.channel.position(start)
+            return newFixedLengthResponse(if (range == null) Response.Status.OK else Response.Status.PARTIAL_CONTENT,
+                resource.mime, stream, end - start + 1).apply {
+                addHeader("Accept-Ranges", "bytes")
+                addHeader("Cache-Control", "no-store")
+                addHeader("X-Content-Type-Options", "nosniff")
+                if (range != null) addHeader("Content-Range", "bytes $start-$end/$length")
+            }
+        } catch (failure: Exception) {
+            stream.close()
+            throw failure
         }
     }
 

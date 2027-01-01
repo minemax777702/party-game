@@ -2,16 +2,20 @@ package partygame.games.quiz
 
 import partygame.game.*
 import java.io.Serializable
+import java.io.File
+import java.io.InputStream
 import kotlin.random.Random
 
-data class QuizSettings(
+internal data class QuizSettings(
     val rounds: Int = 2,
     val categories: Int = 5,
     val questions: Int = 4,
     val answerSeconds: Int = 20,
     val negative: Boolean = true,
     val specials: Boolean = true,
-    val final: Boolean = true
+    val final: Boolean = true,
+    val pack: QuizPack? = null,
+    val review: Boolean = false
 ) : PartyGameSettings, Serializable {
     init {
         require(rounds in 1..3 && categories in 3..6 && questions in 3..5)
@@ -46,39 +50,61 @@ internal data class QuizState(
     var last: String = "",
     var revealed: String = "",
     var finalQuestion: QuizQuestion? = null,
-    var isFinal: Boolean = false
+    var isFinal: Boolean = false,
+    var finalTheme: String = "",
+    var finalOptions: List<QuizFinal> = emptyList(),
+    var finalChooser: String = "",
+    var reviewText: String = "",
+    var reviewVotes: Map<String, Boolean> = emptyMap()
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
 
 private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     override val descriptor = GameDescriptor("own-quiz", "Своя игра", 2, 8)
+    private var configured = QuizSettings()
     override fun defaultSettings() = QuizSettings()
-    override fun decodeSettings(settings: PartyGameSettings) = settings as? QuizSettings ?: error("Недопустимые настройки")
+    override fun decodeSettings(settings: PartyGameSettings): QuizSettings {
+        val value = settings as? QuizSettings ?: error("Недопустимые настройки")
+        configured = value
+        return value
+    }
+
+    fun importedSettings(pack: QuizPack): QuizSettings = configured.copy(
+        rounds = pack.rounds.size, categories = pack.rounds.maxOf { it.themes.size }.coerceIn(3, 6),
+        questions = pack.rounds.maxOf { round -> round.cells.groupingBy { it.theme }.eachCount().values.maxOrNull() ?: 1 }.coerceIn(3, 5),
+        final = pack.finals.isNotEmpty(), pack = pack
+    )
     override fun createState(random: Random) = QuizState()
     override fun copyState(state: QuizState) = state.copy(
         order = state.order.toList(), themeNames = state.themeNames.toList(), cells = state.cells.toList(),
         used = LinkedHashSet(state.used), excluded = LinkedHashSet(state.excluded),
         stakes = LinkedHashMap(state.stakes), submissions = LinkedHashMap(state.submissions),
-        finalResults = LinkedHashMap(state.finalResults)
+        finalResults = LinkedHashMap(state.finalResults), reviewVotes = LinkedHashMap(state.reviewVotes)
     )
     override fun restoreState(state: Serializable) = copyState(state as QuizState)
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
         "quizSettings" to { p -> QuizSettings(p.requiredInt("rounds"), p.requiredInt("categories"),
             p.requiredInt("questions"), p.requiredInt("answerSeconds"), p.requiredBoolean("negative"),
-            p.requiredBoolean("specials"), p.requiredBoolean("final")) }
+            p.requiredBoolean("specials"), p.requiredBoolean("final"), configured.pack, p["review"] as? Boolean ?: false).let { value ->
+                configured.pack?.let { pack -> value.copy(rounds = pack.rounds.size, categories = configured.categories,
+                    questions = configured.questions, final = value.final && pack.finals.isNotEmpty()) } ?: value
+            } },
+        "quizBuiltin" to { configured.copy(pack = null) }
     )
     override fun lobbyFields(settings: QuizSettings) = mapOf("quizSettings" to mapOf(
         "rounds" to settings.rounds, "categories" to settings.categories, "questions" to settings.questions,
         "answerSeconds" to settings.answerSeconds, "negative" to settings.negative,
-        "specials" to settings.specials, "final" to settings.final
+        "specials" to settings.specials, "final" to settings.final, "review" to settings.review,
+        "package" to settings.pack?.let { mapOf("name" to it.name, "rounds" to it.rounds.size,
+            "questions" to it.rounds.sumOf { round -> round.cells.size }, "finals" to it.finals.size, "skipped" to it.skipped) }
     ))
     override val commands: Map<String, CommandDecoder> = listOf("quizSelect", "quizBuzz", "quizAnswer",
-        "quizTarget", "quizStake", "quizFinalAnswer", "quizContinue", "quizPass").associateWith { action ->
+        "quizTarget", "quizStake", "quizFinalAnswer", "quizContinue", "quizPass", "quizRemoveTheme", "quizReview").associateWith { action ->
         { p: CommandPayload ->
             QuizCommand(action, p.requiredInt("revision"),
-                if (action in setOf("quizSelect", "quizStake")) p.requiredInt("value") else -1,
-                if (action in setOf("quizAnswer", "quizTarget", "quizFinalAnswer"))
+                if (action in setOf("quizSelect", "quizStake", "quizRemoveTheme")) p.requiredInt("value") else -1,
+                if (action in setOf("quizAnswer", "quizTarget", "quizFinalAnswer", "quizReview"))
                     p.requiredString("text").also { require(it.length in 1..200 && it.none(Char::isISOControl)) } else "")
         }
     }
@@ -94,16 +120,17 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         if (s.order.isEmpty()) s.order = c.players.keys.shuffled(c.random)
         if (s.chooser !in c.players) s.chooser = s.order.first()
         s.isFinal = false
+        val imported = c.settings.pack?.rounds?.get(c.round - 1)
         val themes = QuizQuestions.themes.take(c.settings.categories)
-        s.themeNames = themes.map { it.name }
-        val cells = themes.flatMapIndexed { theme, data ->
+        s.themeNames = imported?.themes ?: themes.map { it.name }
+        val cells = (imported?.cells ?: themes.flatMapIndexed { theme, data ->
             data.questions.drop((c.round - 1) * 5).take(c.settings.questions).mapIndexed { index, question ->
                 QuizCell(theme, (index + 1) * c.round * 100, question)
             }
-        }.toMutableList()
-        if (c.settings.specials) {
+        }).map { cell -> if (!c.settings.specials) cell.copy(question = cell.question.copy(kind = "normal")) else cell }.toMutableList()
+        if (c.settings.specials && imported == null) {
             val indexes = cells.indices.shuffled(c.random)
-            val types = listOf("auction", "cat", "allin", "blitz")
+            val types = listOf("auction", "cat", "allin", "blitz", "norisk")
             types.forEachIndexed { index, kind ->
                 val position = indexes[index]
                 val cell = cells[position]
@@ -162,15 +189,18 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         s.submissions = emptyMap()
         s.last = ""
         s.revealed = ""
+        s.reviewText = ""
+        s.reviewVotes = emptyMap()
         when (question(s).kind) {
             "auction" -> stage(c, "auction", 20)
             "cat" -> stage(c, "cat", 20)
+            "norisk" -> startAnswer(c, s.chooser)
             "allin" -> {
                 s.respondent = s.chooser
-                s.value = c.scores.getValue(s.chooser).coerceAtLeast(s.value)
+                s.value = c.scores.getValue(s.chooser).takeIf { it > 0 } ?: s.value
                 stage(c, "answer", c.settings.answerSeconds)
             }
-            else -> stage(c, "reading", 3)
+            else -> stage(c, "reading", if (question(s).media.any { it.mime.startsWith("audio/") || it.mime.startsWith("video/") }) 30 else if (question(s).media.isNotEmpty()) 8 else 3)
         }
     }
 
@@ -199,9 +229,22 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
 
     private fun answer(c: PartyMatchContext<QuizState, QuizSettings>, text: String) {
         val s = c.state
+        val right = correct(activeQuestion(s), text)
+        if (!right && c.settings.review && normalizeAnswer(text).isNotBlank()) {
+            s.reviewText = text
+            s.reviewVotes = emptyMap()
+            stage(c, "review", 15)
+            return
+        }
+        resolveAnswer(c, right)
+    }
+
+    private fun resolveAnswer(c: PartyMatchContext<QuizState, QuizSettings>, right: Boolean) {
+        val s = c.state
         val player = checkNotNull(s.respondent)
         val q = question(s)
-        val right = correct(activeQuestion(s), text)
+        s.reviewText = ""
+        s.reviewVotes = emptyMap()
         if (right && q.kind == "blitz" && s.part + 1 < q.parts.size) {
             s.part++
             stage(c, "answer", c.settings.answerSeconds)
@@ -212,12 +255,12 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             s.chooser = player
             reveal(c, "Верно! +${s.value}")
         } else {
-            award(c, player, -s.value)
+            if (q.kind != "norisk") award(c, player, -s.value)
             s.excluded = s.excluded + player
             s.last = "Неверно"
             s.respondent = null
             s.part = 0
-            if (q.kind in setOf("auction", "cat", "allin") || s.excluded.size == s.order.size)
+            if (q.kind in setOf("auction", "cat", "allin", "norisk") || s.excluded.size == s.order.size)
                 reveal(c, "Правильного ответа нет")
             else stage(c, "buzz", 12)
         }
@@ -243,17 +286,40 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             s.isFinal = true
             s.selected = -1
             s.respondent = null
-            s.finalQuestion = QuizQuestions.finalQuestions.random(c.random)
+            s.finalQuestion = null
+            s.finalTheme = ""
+            s.finalOptions = c.settings.pack?.finals ?: listOf("Наука", "География", "История науки").zip(QuizQuestions.finalQuestions).map { (theme, question) -> QuizFinal(theme, question) }
+            s.finalChooser = eligibleFinal(c).minByOrNull { c.scores.getValue(it) }.orEmpty()
             s.stakes = emptyMap()
             s.submissions = emptyMap()
             s.finalResults = emptyMap()
             s.last = ""
             s.revealed = ""
-            stage(c, "finalStake", 30)
+            if (s.finalOptions.size == 1) selectFinal(c) else stage(c, "finalThemes", 20)
         } else {
             s.step = "finished"
             s.revision++
             c.transition(MatchPhase.RESULTS)
+        }
+    }
+
+    private fun selectFinal(c: PartyMatchContext<QuizState, QuizSettings>) {
+        val s = c.state
+        val selected = s.finalOptions.single()
+        s.finalQuestion = selected.question
+        s.finalTheme = selected.theme
+        stage(c, "finalStake", 30)
+    }
+
+    private fun removeTheme(c: PartyMatchContext<QuizState, QuizSettings>, index: Int) {
+        val s = c.state
+        require(index in s.finalOptions.indices && s.finalOptions.size > 1)
+        s.finalOptions = s.finalOptions.filterIndexed { position, _ -> position != index }
+        if (s.finalOptions.size == 1) selectFinal(c)
+        else {
+            val eligible = eligibleFinal(c)
+            s.finalChooser = eligible[(eligible.indexOf(s.finalChooser) + 1) % eligible.size]
+            stage(c, "finalThemes", 20)
         }
     }
 
@@ -291,9 +357,23 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
                 check(s.step == "answer" && player == s.respondent)
                 answer(c, if (command.action == "quizPass") "" else command.text)
             }
+            "quizReview" -> {
+                check(s.step == "review" && player != s.respondent && player !in s.reviewVotes)
+                require(command.text in setOf("yes", "no"))
+                s.reviewVotes = s.reviewVotes + (player to (command.text == "yes"))
+                val voters = s.order.size - 1
+                val yes = s.reviewVotes.values.count { it }
+                val no = s.reviewVotes.values.count { !it }
+                if (yes * 2 > voters) resolveAnswer(c, true)
+                else if (no * 2 >= voters || s.reviewVotes.size == voters) resolveAnswer(c, false)
+            }
             "quizTarget" -> {
                 check(s.step == "cat" && player == s.chooser && command.text in s.order && command.text != player)
                 startAnswer(c, command.text)
+            }
+            "quizRemoveTheme" -> {
+                check(s.step == "finalThemes" && player == s.finalChooser)
+                removeTheme(c, command.index)
             }
             "quizStake" -> {
                 check(s.step in setOf("auction", "finalStake") && player !in s.stakes)
@@ -328,8 +408,10 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             "reading" -> stage(c, "buzz", 12)
             "buzz" -> reveal(c, "Время истекло")
             "answer" -> answer(c, "")
+            "review" -> resolveAnswer(c, s.reviewVotes.values.count { it } * 2 > s.order.size - 1)
             "auction" -> finishAuction(c)
             "cat" -> startAnswer(c, s.order.first { it != s.chooser })
+            "finalThemes" -> removeTheme(c, s.finalOptions.indices.random(c.random))
             "finalStake" -> finalAnswers(c)
             "finalAnswer" -> finishFinal(c)
             "reveal" -> advance(c)
@@ -341,10 +423,11 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     override fun publicState(c: PartyMatchContext<QuizState, QuizSettings>): MatchPublicState {
         val s = c.state
         val reveal = s.step in setOf("reveal", "finished")
-        val showQuestion = s.step in setOf("reading", "buzz", "answer", "finalAnswer", "reveal")
+        val showQuestion = s.step in setOf("reading", "buzz", "answer", "review", "finalAnswer", "reveal")
         val submitted = when (s.step) {
             "auction", "finalStake" -> s.stakes.keys
             "finalAnswer" -> s.submissions.keys
+            "review" -> s.reviewVotes.keys
             else -> emptySet()
         }
         val data = linkedMapOf<String, Any?>(
@@ -352,10 +435,16 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             "themes" to s.themeNames, "cells" to s.cells.mapIndexed { index, cell ->
                 mapOf("index" to index, "theme" to cell.theme, "cost" to cell.cost, "used" to (index in s.used))
             }, "selected" to s.selected, "respondent" to s.respondent, "excluded" to s.excluded.toList(),
-            "kind" to if (s.selected >= 0 || s.isFinal) question(s).kind else null,
+            "kind" to if (s.selected >= 0 || s.finalQuestion != null && s.isFinal) question(s).kind else null,
             "value" to s.value, "part" to s.part + 1, "final" to s.isFinal,
             "rounds" to c.settings.rounds + if (c.settings.final) 1 else 0,
             "question" to if (showQuestion) activeQuestion(s).prompt else null,
+            "media" to if (showQuestion) activeQuestion(s).media.map { mapOf("id" to it.id, "mime" to it.mime) } else emptyList<Map<String, String>>(),
+            "answerMedia" to if (reveal && (s.selected >= 0 || s.isFinal && s.finalQuestion != null)) activeQuestion(s).answerMedia.map { mapOf("id" to it.id, "mime" to it.mime) } else emptyList<Map<String, String>>(),
+            "explanation" to if (reveal && (s.selected >= 0 || s.isFinal && s.finalQuestion != null)) activeQuestion(s).explanation else null,
+            "finalThemes" to if (s.step == "finalThemes") s.finalOptions.map { it.theme } else emptyList<String>(),
+            "finalChooser" to s.finalChooser, "finalTheme" to s.finalTheme,
+            "reviewText" to if (s.step == "review") s.reviewText else null,
             "answer" to if (reveal) s.revealed else null, "last" to s.last,
             "submitted" to submitted.toList(),
             "eligible" to if (s.isFinal) (if (s.step == "finalStake") eligibleFinal(c) else s.stakes.keys.toList()) else s.order,
@@ -369,9 +458,33 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
 }
 
 object OwnQuizGame {
-    fun create(clock: () -> Long, random: Random = Random.Default): RegisteredGame {
-        val match = PartyMatch(QuizRules(), clock, random)
-        return object : RegisteredGame by match {
+    fun create(clock: () -> Long, random: Random = Random.Default, directory: File? = null): RegisteredGame {
+        val rules = QuizRules()
+        val match = PartyMatch(rules, clock, random)
+        val root = directory?.let { File(it, "packs").apply { check(isDirectory || mkdirs()) } }
+        return object : RegisteredGame by match, GamePackageSupport {
+            override fun importPackage(input: InputStream) {
+                check(!match.active) { "Импорт доступен только в лобби" }
+                val storage = requireNotNull(root) { "Хранилище пакетов недоступно" }
+                // Retain the newest two previous packages for the room checkpoint and its backup.
+                storage.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("[a-f0-9]{32}")) }
+                    ?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.deleteRecursively() }
+                val pack = QuizPackage.read(input, storage)
+                match.configure(rules.importedSettings(pack))
+            }
+
+            override fun media(id: String): GameMedia? {
+                if (!id.matches(Regex("[a-f0-9]{32}")) || !match.active) return null
+                val party = match.presentation().fields["party"] as? Map<*, *> ?: return null
+                val refs = (party["media"] as? List<*>).orEmpty() + (party["answerMedia"] as? List<*>).orEmpty()
+                val ref = refs.filterIsInstance<Map<*, *>>().firstOrNull { it["id"] == id } ?: return null
+                val storage = root ?: return null
+                val mime = ref["mime"] as? String ?: return null
+                val file = storage.listFiles()?.asSequence()?.filter { it.isDirectory && it.name.matches(Regex("[a-f0-9]{32}")) }
+                    ?.map { File(it, id) }?.firstOrNull { it.isFile } ?: return null
+                return GameMedia(file, mime)
+            }
+
             override fun presentation(): GamePresentation {
                 val view = match.presentation()
                 val settings = match.lobbyFields().getValue("quizSettings") as Map<*, *>

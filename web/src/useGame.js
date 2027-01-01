@@ -216,6 +216,34 @@ export function useGame(role) {
     }
   }
 
+  async function importGamePackage(file) {
+    if (stopped || pending.value || role !== 'host' || !session.value || state.value?.phase !== 'LOBBY') return
+    pending.value = true
+    error.value = ''
+    const generation = epoch
+    const identity = session.value
+    const mode = state.value.mode
+    try {
+      const response = await fetch('/api/game-package', {
+        method: 'POST', cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Party-Id': identity.id,
+          'X-Party-Token': identity.token,
+          'X-Party-Mode': mode
+        },
+        body: file
+      })
+      const data = await response.json()
+      if (stopped || generation !== epoch) return
+      if (!response.ok || data.protocolVersion !== PROTOCOL_VERSION || !data.ok) throw new Error(data.error || 'Не удалось импортировать пакет')
+      if (data.state) apply(data.state)
+      return data
+    } catch (failure) {
+      if (!stopped) error.value = failure.message
+    } finally { pending.value = false }
+  }
+
   function scheduleReconnect() {
     if (stopped) return
     clearTimeout(retry)
@@ -303,6 +331,6 @@ export function useGame(role) {
     clearInterval(watchdog)
     socket?.close()
   })
-  return { state, session, me, online, remaining, error, pending, command, personal }
+  return { state, session, me, online, remaining, error, pending, command, personal, importGamePackage }
 }
 

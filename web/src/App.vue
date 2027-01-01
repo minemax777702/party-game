@@ -9,7 +9,7 @@ import Icon from './components/Icon.vue'
 import UiStatus from './components/UiStatus.vue'
 
 const role=location.pathname==='/host'?'host':location.pathname==='/play'?'player':'tv'
-const {state,me,online,remaining,error,pending,command,personal}=useGame(role)
+const {state,me,online,remaining,error,pending,command,personal,importGamePackage}=useGame(role)
 provide(gameClockKey,remaining)
 provide(connectionKey,online)
 provide(privateGameKey,personal)
@@ -82,7 +82,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown'
         <div v-if="state && !online" class="connection-warning" role="status"><Icon name="info"/><span>Связь потеряна. Восстанавливаем соединение…</span></div>
         <UiStatus v-if="!state" panel variant="loading" icon="screen" title="Подключение" message="Подключитесь к локальной сети."/>
         <Television v-else-if="role==='tv'" :state="state"/>
-        <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" :load-history="() => command('history')" :settings-request="settingsRequest" @close-room="closeRoom" @command="command"/>
+        <Controller v-else :state="state" :me="me" :administrator="role==='host'" :pending="pending" :online="online" :load-history="() => command('history')" :import-package="importGamePackage" :game-request="command" :settings-request="settingsRequest" @close-room="closeRoom" @command="command"/>
       </div>
       <div v-if="error" class="toast" role="alert"><Icon name="info"/><span>{{error}}</span><UiButton variant="icon" icon="close" label="Закрыть сообщение" @click="error=''"/></div>
     </main>

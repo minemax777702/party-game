@@ -13,7 +13,7 @@ import Modal from '../components/Modal.vue'
 import UiStatus from '../components/UiStatus.vue'
 import { rank, invitationCode } from '../state.js'
 import { availableGames, gameTitle, gameUi } from '../games.js'
-const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean,loadHistory:Function,settingsRequest:Number})
+const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean,loadHistory:Function,settingsRequest:Number,importPackage:Function,gameRequest:Function})
 const emit=defineEmits(['command','close-room'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
 try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Number(localStorage.getItem('party-avatar'))||0}catch{}
@@ -147,7 +147,7 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
       <UiButton variant="primary" icon="play" :disabled="!canStart||!chosenVariant" @click="startWithVariant">Начать игру</UiButton>
     </div>
   </Modal>
-  <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" contained @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
+  <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" contained @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" :import-package="importPackage" :game-request="gameRequest" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
   <Modal v-if="modal==='room-settings' && me?.host" title="Настройки комнаты" @close="modal=''">
     <div class="room-settings">
       <section v-if="state.phase==='LOBBY'" class="settings-section">
