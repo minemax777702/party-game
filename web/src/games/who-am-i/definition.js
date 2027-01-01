@@ -8,6 +8,9 @@ export const whoAmI = /* @__PURE__ */ Object.freeze({
     privatePolling:state=>state.phase==='QUESTION' && ['WHO_ASSIGN','WHO_PLAY'].includes(state.party?.stage),
     privateOnce:()=>true,
     resultsBoard:true,
-    questionStatus:state=>state.party?.step==='assign'?'Назначение персонажей':(state.party?.places?.length||0)+' из '+(state.party?.order?.length||0)+' угадали'
+    ownsResults:true,
+    ownsTvLayout:true,
+    compactHostControls:true,
+    questionStatus:state=>state.party?.step==='assign'?'Придумываем персонажей':'Играем'
   }
 })

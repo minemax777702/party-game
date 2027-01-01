@@ -3,91 +3,130 @@ import { computed, inject, ref, watch } from 'vue'
 import { privateGameKey } from '../../useGame.js'
 import { privateKey } from '../../games.js'
 import UiButton from '../../components/UiButton.vue'
-import RoundTimer from '../../components/RoundTimer.vue'
 import Avatar from '../../components/Avatar.vue'
+import Icon from '../../components/Icon.vue'
+import Modal from '../../components/Modal.vue'
+import Timer from './Timer.vue'
+import VoteProgress from './VoteProgress.vue'
+import Roster from './Roster.vue'
+import Results from './Results.vue'
+import { roundPlace,feedback } from './presentation.js'
+
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
 const personal=inject(privateGameKey,ref(null))
 const party=computed(()=>props.state.party||{})
 const step=computed(()=>party.value.step)
 const playerMap=computed(()=>Object.fromEntries(props.state.players.map(player=>[player.id,player])))
-const name=id=>playerMap.value[id]?.name||'Игрок'
+const players=computed(()=>(party.value.order||[]).map(id=>playerMap.value[id]).filter(Boolean))
+const current=computed(()=>playerMap.value[party.value.current])
+const currentName=computed(()=>current.value?.name||'Игрок')
 const mine=computed(()=>props.interactive&&props.me?.id===party.value.current)
 const eligible=computed(()=>props.interactive&&party.value.order?.includes(props.me?.id))
 const locked=computed(()=>props.disabled||props.state.paused)
-const privateData=computed(()=>personal.value?.scope===privateKey(props.state,props.me?.id)?personal.value:null)
-const card=ref('')
-watch(()=>props.state.round,()=>{card.value=''})
+const privateData=computed(()=>props.interactive&&personal.value?.scope===privateKey(props.state,props.me?.id)?personal.value:null)
+const character=computed(()=>privateData.value?.characters?.[party.value.current])
+const card=ref(''),showCards=ref(false)
+watch(()=>[props.state.gameId,props.state.round],()=>{card.value='';showCards.value=false})
+watch(()=>[party.value.current,step.value],()=>{showCards.value=false})
 const voted=computed(()=>party.value.votes?.includes(props.me?.id))
 const assigned=computed(()=>party.value.assigned?.includes(props.me?.id))
+const voting=computed(()=>['vote','guess'].includes(step.value))
+const voters=computed(()=>players.value.filter(player=>player.id!==party.value.current))
+const myPlace=computed(()=>roundPlace(party.value,props.me?.id))
+const status=computed(()=>feedback(party.value.last))
+const canVote=computed(()=>eligible.value&&!mine.value&&voting.value&&!voted.value)
+const privateCharacters=computed(()=>players.value.filter(player=>player.id!==props.me?.id&&privateData.value?.characters?.[player.id]))
+const heading=computed(()=>{
+  if(props.state.paused)return 'Небольшая пауза'
+  if(step.value==='assign')return 'Кто кем будет?'
+  if(mine.value)return voting.value?(step.value==='guess'?'Проверяем догадку':'Игроки отвечают'):'Твой ход!'
+  if(props.interactive&&canVote.value)return step.value==='guess'?'Верная догадка?':'Что ответим?'
+  if(props.interactive&&voted.value&&voting.value)return 'Ответ принят!'
+  if(myPlace.value!==null&&!voting.value)return 'Ты уже угадал!'
+  return props.interactive?'Ход другого игрока':voting.value?(step.value==='guess'?'Проверяем догадку':'Игроки отвечают'):'Сейчас ходит'
+})
+const hint=computed(()=>{
+  if(props.state.paused)return 'Продолжим, когда все будут готовы.'
+  if(step.value==='assign')return props.interactive?(assigned.value?'Твоя карточка готова.':'Придумай персонажа для другого игрока.'):'Каждый придумывает секретного персонажа.'
+  if(mine.value)return voting.value?(step.value==='guess'?'Назови свою догадку вслух.':'Послушай ответы друзей.'):'Задай вопрос о себе вслух.'
+  if(props.interactive&&canVote.value)return step.value==='guess'?'Подтверди, правильно ли назван персонаж.':'Послушай вопрос и выбери ответ.'
+  if(props.interactive&&voted.value&&voting.value)return 'Ждём остальных.'
+  if(myPlace.value!==null&&!voting.value)return 'Помогай остальным своими ответами.'
+  return voting.value?(step.value==='guess'?'Верно ли назван персонаж?':'Послушаем, что скажут друзья.'):'Задаёт вопрос о себе.'
+})
 function send(action,fields={}){
   if(locked.value||!eligible.value)return
   emit('command',action,{gameId:props.state.gameId,round:props.state.round,revision:party.value.revision,...fields})
 }
 </script>
 <template>
-  <section class="panel who-board">
-    <div class="panel-heading">
-      <div><span class="eyebrow accent-text">Кто я? · {{state.round}} / {{party.rounds}}</span><h2>{{step==='assign'?'Назначение персонажей':step==='finished'?'Итоги раунда':'Угадай себя'}}</h2></div>
-      <RoundTimer v-if="party.timed" :duration="party.duration" :paused="state.paused"/>
+  <section class="who-board" :class="interactive?'who-mobile':'who-tv'">
+    <header class="who-header">
+      <div class="who-brand"><span class="who-mark" aria-hidden="true">?</span><h2>Кто я?</h2></div>
+      <div class="who-round" :aria-label="'Раунд '+state.round+' из '+party.rounds"><span>Раунд {{state.round}}</span><span class="who-round-dots" aria-hidden="true"><i v-for="n in party.rounds" :key="n" :class="{passed:n<state.round,current:n===state.round}"></i></span></div>
+    </header>
+    <Results v-if="step==='finished'" :state="state" :players="players" :me="me" :interactive="interactive"/>
+    <div v-else class="who-layout">
+      <div class="who-stage">
+        <div class="who-hero" :class="{'my-turn':mine,'is-paused':state.paused,'is-assignment':step==='assign'}">
+          <div class="who-hero-top" aria-live="polite">
+            <span v-if="myPlace!==null" class="who-earned"><Icon name="trophy" size="15"/> {{myPlace===1?'Первое место':myPlace+' место'}}</span>
+            <h1 class="who-heading">{{heading}}</h1>
+          </div>
+          <div v-if="step==='assign'" class="who-focus">
+            <div class="who-symbol">?</div>
+            <h2 v-if="interactive&&privateData?.assignTarget&&!assigned" class="who-name">{{playerMap[privateData.assignTarget]?.name}}</h2>
+            <p class="who-hint">{{hint}}</p>
+          </div>
+          <div v-else-if="interactive&&mine&&!voting" class="who-focus who-own-focus">
+            <div class="who-symbol" aria-hidden="true">?</div>
+            <p class="who-hint">{{hint}}</p>
+          </div>
+          <div v-else class="who-focus">
+            <div v-if="interactive&&myPlace!==null&&!voting" class="who-success-symbol"><Icon name="trophy" size="42"/></div>
+            <Avatar v-else-if="current" :value="current.avatar" class="who-main-avatar"/>
+            <template v-if="interactive&&!mine&&character">
+              <span class="who-character-label">{{currentName}} — это</span>
+              <h2 class="who-secret">{{character}}</h2>
+            </template>
+            <h2 v-else-if="!mine&&current" class="who-name">{{currentName}}</h2>
+            <p class="who-hint">{{hint}}</p>
+          </div>
+          <div v-if="party.timed" class="who-clock"><Timer :duration="party.duration" :paused="state.paused"/></div>
+          <VoteProgress v-if="step==='assign'||voting" :players="step==='assign'?players:voters" :completed="step==='assign'?party.assigned:party.votes"/>
+          <div v-if="status&&step==='ask'&&!state.paused" class="who-feedback" :class="status.kind" role="status"><Icon :name="status.kind==='positive'?'check':'arrow'" size="17"/><span>{{status.text}}</span></div>
+        </div>
+        <template v-if="interactive">
+          <form v-if="step==='assign'&&eligible&&!assigned&&privateData?.assignTarget" class="who-actions" @submit.prevent="send('whoAssign',{card:card.trim()})">
+            <label class="field">Секретный персонаж<input v-model="card" maxlength="60" placeholder="Например, Шрек" required :disabled="locked"></label>
+            <UiButton class="who-primary" variant="primary" icon="check" type="submit" :disabled="locked||!card.trim()">Назначить</UiButton>
+          </form>
+          <div v-else-if="mine&&step==='ask'" class="who-actions">
+            <UiButton class="who-primary" variant="primary" icon="check" :disabled="locked" @click="send('whoQuestion')">Вопрос задан</UiButton>
+            <UiButton class="who-guess" icon="star" :disabled="locked" @click="send('whoGuess')">Я знаю, кто я!</UiButton>
+            <UiButton class="who-pass" icon="arrow" :disabled="locked" @click="send('whoPass')">Передать ход</UiButton>
+          </div>
+          <div v-else-if="canVote" class="who-actions who-votes">
+            <UiButton class="who-yes" icon="check" :disabled="locked||!character" @click="send('whoVote',{answer:'yes'})">Да</UiButton>
+            <UiButton class="who-no" icon="close" :disabled="locked||!character" @click="send('whoVote',{answer:'no'})">Нет</UiButton>
+            <UiButton class="who-unknown" :disabled="locked||!character" @click="send('whoVote',{answer:'unknown'})">Не знаю</UiButton>
+          </div>
+          <div v-if="eligible&&step!=='assign'" class="who-secondary">
+            <UiButton class="who-cards-button" icon="users" :disabled="!privateData?.characters" @click="showCards=true">Персонажи игроков <Icon name="arrow" size="17"/></UiButton>
+          </div>
+        </template>
+      </div>
+      <Roster v-if="!interactive" :players="players" :party="party"/>
     </div>
-    <template v-if="step==='assign'">
-      <p class="muted">Готовы {{party.assigned?.length||0}} из {{party.order?.length||0}}</p>
-      <form v-if="eligible&&!assigned&&privateData?.assignTarget" class="who-actions" @submit.prevent="send('whoAssign',{card:card.trim()})">
-        <label class="field">Придумайте персонажа для {{name(privateData.assignTarget)}}<input v-model="card" maxlength="60" placeholder="Например, Шрек" required></label>
-        <UiButton variant="primary" type="submit" :disabled="locked||!card.trim()">Назначить</UiButton>
-      </form>
-      <p v-else class="muted">{{assigned?'Персонаж назначен. Ждём остальных.':'Ожидаем назначения персонажей.'}}</p>
-    </template>
-    <template v-else-if="step==='finished'">
-      <p class="who-message">{{party.summary}}</p>
-      <div v-for="id in party.order" :key="id" class="who-row"><strong :title="name(id)">{{name(id)}}</strong><span :title="party.characters?.[id]">{{party.characters?.[id]}}</span><small>{{party.places?.includes(id)?'Место '+(party.places.indexOf(id)+1):'Не угадал'}}</small></div>
-    </template>
-    <template v-else>
-      <div class="who-turn">
-        <Avatar :value="playerMap[party.current]?.avatar"/>
-        <div><span class="eyebrow">{{mine?'Ваш ход':'Текущий ход'}}</span><h1>{{name(party.current)}}</h1></div>
+    <Modal v-if="interactive&&showCards" title="Секретные персонажи" @close="showCards=false">
+      <p class="who-card-note">Не показывай этот экран другим игрокам.</p>
+      <div class="who-card-list">
+        <article v-for="player in privateCharacters" :key="player.id" class="who-card-item">
+          <Avatar :value="player.avatar"/><div><span>{{player.name}}</span><strong>{{privateData.characters[player.id]}}</strong></div>
+        </article>
       </div>
-      <p class="who-message">{{state.paused?'Игра на паузе':step==='guess'?'Подтвердите догадку':step==='vote'?'Ответьте на вопрос':mine?'Задайте вопрос вслух':'Игрок задаёт вопрос о себе'}}</p>
-      <p v-if="party.last" class="muted">{{party.last}}</p>
-      <p class="muted">Угадали {{party.places?.length||0}} / {{party.order?.length||0}} · вопросов за ход: {{party.questionsAsked||0}}</p>
-      <div v-if="mine&&step==='ask'" class="who-actions">
-        <UiButton variant="primary" :disabled="locked" @click="send('whoQuestion')">Вопрос задан</UiButton>
-        <UiButton icon="check" :disabled="locked" @click="send('whoGuess')">Я знаю, кто я</UiButton>
-        <UiButton :disabled="locked" @click="send('whoPass')">Передать ход</UiButton>
-      </div>
-      <div v-else-if="eligible&&!mine&&['vote','guess'].includes(step)&&!voted" class="who-votes">
-        <UiButton variant="primary" :disabled="locked||!privateData?.characters" @click="send('whoVote',{answer:'yes'})">Да</UiButton>
-        <UiButton variant="danger" :disabled="locked||!privateData?.characters" @click="send('whoVote',{answer:'no'})">Нет</UiButton>
-        <UiButton :disabled="locked||!privateData?.characters" @click="send('whoVote',{answer:'unknown'})">Не знаю</UiButton>
-      </div>
-      <p v-else-if="['vote','guess'].includes(step)" class="muted">{{voted?'Голос принят. ':''}}Ответили {{party.votes?.length||0}} / {{Math.max(0,(party.order?.length||1)-1)}}</p>
-      <div v-if="interactive&&eligible" class="who-characters">
-        <h3>Персонажи остальных</h3>
-        <p v-if="!privateData?.characters" class="muted">Получаем секретные карточки…</p>
-        <div v-for="(character,id) in privateData?.characters||{}" :key="id" class="who-row"><strong>{{name(id)}}</strong><span>{{character}}</span></div>
-      </div>
-      <div v-else class="who-queue">
-        <div v-for="id in party.order" :key="id" class="who-row" :class="{'who-current':id===party.current}"><strong>{{name(id)}}</strong><small>{{party.places?.includes(id)?'Место '+(party.places.indexOf(id)+1):id===party.current?'Ходит':'Ожидает'}}</small></div>
-      </div>
-    </template>
+    </Modal>
   </section>
 </template>
-<style scoped>
-.who-board{display:flex;flex-direction:column;gap:12px;min-width:0}
-.who-turn{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--stroke);border-radius:14px}
-.who-message{font-size:18px;font-weight:650;overflow-wrap:anywhere}
-.who-actions,.who-characters,.who-queue{display:flex;flex-direction:column;gap:8px}
-.who-votes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.who-votes :deep(button){padding:8px;font-size:13px}
-.who-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--surface);border:1px solid transparent;border-radius:10px;min-width:0}
-.who-row strong,.who-row span{min-width:0;overflow-wrap:anywhere}
-.who-current{border-color:var(--accent)}
-.television .who-board{gap:10px}
-.television .who-turn h1{font-size:32px}
-.television .who-message{font-size:22px}
-.television .who-row{padding:5px 10px;line-height:1.15}
-.television .who-queue{gap:4px}
-.television .who-row strong,.television .who-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.television .who-row small{flex-shrink:0}
-</style>
+<style scoped src="./show.css"></style>

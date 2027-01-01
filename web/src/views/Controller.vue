@@ -76,8 +76,8 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
     </template>
     <template v-else-if="state.phase==='RESULTS'">
       <component :is="gameBoard(state.mode)" v-if="selectedUi.resultsBoard" :state="state" :me="me" interactive disabled/>
-      <Podium :players="state.players" unit="очков"/>
-      <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
+      <Podium v-if="!selectedUi.ownsResults" :players="state.players" unit="очков"/>
+      <section v-if="!selectedUi.ownsResults" class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
       <div v-if="me.host" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
     </template>
     <template v-else>
@@ -85,14 +85,14 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
       <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
       <component :is="gamePersonalResult(state.mode)" v-if="state.phase==='REVEAL'&&me.participating&&gamePersonalResult(state.mode)" :player="me" :place="place"/>
       <template v-if="me.host">
-        <div class="game-controls host-action-bar">
+        <div v-if="!selectedUi.compactHostControls||state.phase==='REVEAL'" class="game-controls host-action-bar">
           <UiButton v-if="canManageRound" :icon="state.paused?'play':'pause'" :disabled="!ready" @click="send(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
           <UiButton v-if="state.phase==='QUESTION'&&canSkipRound" icon="skip" :disabled="!ready" @click="send('skip')">Пропустить</UiButton>
           <UiButton v-else-if="state.phase==='REVEAL'" variant="primary" icon="arrow" :disabled="!ready||state.paused" @click="send('next')">{{state.round===state.total?'Итоги':'Далее'}}</UiButton>
           <UiButton variant="icon" class="end-game-button" icon="stop" label="Завершить игру" @click="open('reset')"/>
         </div>
       </template>
-      <section v-if="state.phase==='REVEAL'" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
+      <section v-if="state.phase==='REVEAL'&&!selectedUi.ownsResults" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
     </template>
   </template>
   <Modal v-if="modal==='games'" title="Выберите игру" @close="modal=''">
@@ -115,6 +115,12 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
         <h3>Игры</h3>
         <UiButton v-if="selectedSettings" icon="settings" @click="open('settings')">Настройки игры</UiButton>
         <UiButton icon="history" :disabled="!ready" @click="open('history')">История игр</UiButton>
+      </section>
+      <section v-if="state.phase==='QUESTION'&&selectedUi.compactHostControls" class="settings-section">
+        <h3>Управление игрой</h3>
+        <UiButton v-if="canManageRound" :icon="state.paused?'play':'pause'" :disabled="!ready" @click="confirm(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
+        <UiButton v-if="canSkipRound" icon="skip" :disabled="!ready||state.paused" @click="confirm('skip')">Пропустить ход</UiButton>
+        <UiButton variant="danger" icon="stop" @click="open('reset')">Завершить игру</UiButton>
       </section>
       <section v-if="administrator" class="settings-section">
         <UiButton variant="danger" icon="logout" @click="emit('close-room')">Закрыть комнату</UiButton>
