@@ -66,7 +66,7 @@ watch(() => [props.online, props.state, remaining.value], (next, previous) => {
   if (next[1]?.paused) { stop(); return }
   const party = next[1]?.party
   const media = party?.step === 'reveal' ? party.answerMedia : party?.media
-  if (media?.some(item=>/^(audio|video)\//.test(item.mime))) {
+  if ((party?.step==='media'||party?.step==='reveal')&&media?.some(item=>/^(audio|video)\//.test(item.mime))) {
     if (audio && !audio.paused) stop()
     return
   }

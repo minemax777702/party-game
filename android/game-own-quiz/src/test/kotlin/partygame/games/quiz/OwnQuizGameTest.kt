@@ -45,6 +45,7 @@ class OwnQuizGameTest {
         assertThrows(IllegalStateException::class.java) { f.send("b", "quizBuzz") }
         f.send("a", "quizAnswer", "text" to "incorrect")
         assertEquals(-100, f.score("a"))
+        assertEquals(mapOf("a" to "wrong"), f.party["answerBadges"])
         assertThrows(IllegalStateException::class.java) { f.send("a", "quizBuzz") }
         f.send("b", "quizBuzz")
         f.send("b", "quizAnswer", "text" to " РИМ! ")
@@ -192,9 +193,9 @@ class OwnQuizGameTest {
             assertEquals(page,f.party["boardPage"])
             assertEquals(remaining,f.fields["remaining"])
             val visible = (f.party["cells"] as List<*>).map { it as Map<*,*> }
-            assertTrue(visible.size<=30)
+            assertTrue(visible.size<=36)
             assertTrue(visible.groupBy { it["theme"] }.size<=6)
-            assertTrue(visible.groupBy { it["theme"] }.values.all { it.size<=5 })
+            assertTrue(visible.groupBy { it["theme"] }.values.all { it.size<=6 })
             visible.forEach { assertTrue(indexes.add(it["index"] as Int)) }
         }
         assertEquals(cells.indices.toSet(),indexes)
@@ -202,6 +203,22 @@ class OwnQuizGameTest {
         f.choose(55)
         assertEquals("reading",f.step)
         assertEquals(1,f.party["usedCount"])
+    }
+
+    @Test fun mediaHasIndependentPlaybackStageBeforeAnswerTimer() {
+        val question = QuizQuestion("Видео", listOf("Да"), media=listOf(QuizMediaRef("test","video/mp4")))
+        val pack = QuizPack("test","Media",listOf(QuizRound(listOf("Тема"),listOf(QuizCell(0,100,question)))),emptyList(),0)
+        val f = Fixture(QuizSettings(rounds=1,categories=1,questions=1,answerSeconds=45,final=false,pack=pack))
+        f.choose()
+        assertEquals("media",f.step)
+        f.time += 60_000
+        assertFalse(f.game.tick())
+        assertThrows(IllegalStateException::class.java) { f.send("a","quizBuzz") }
+        f.send(f.chooser,"quizMediaContinue")
+        assertEquals("buzz",f.step)
+        assertEquals(30_000L,(f.fields["remaining"] as Number).toLong())
+        f.send("a","quizBuzz")
+        assertEquals(45_000L,(f.fields["remaining"] as Number).toLong())
     }
 
     @Test fun checkpointRestoresAnswerOwnershipAndDeadline() {

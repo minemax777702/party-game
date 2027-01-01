@@ -1,5 +1,5 @@
 export const quizDefaults=Object.freeze({
-  rounds:2,categories:5,questions:4,answerSeconds:20,negative:true,specials:true,final:true,review:false
+  rounds:2,categories:5,questions:4,answerSeconds:45,negative:true,specials:true,final:true,review:false
 })
 export const ownQuiz=Object.freeze({
   id:'own-quiz',title:'Своя игра',minimum:2,maximum:8,icon:'bolt',

@@ -20,7 +20,7 @@ const groups = [
   { key: 'rounds', label: 'Раунды', options: [1, 2, 3] },
   { key: 'categories', label: 'Темы в раунде', options: [3, 4, 5, 6] },
   { key: 'questions', label: 'Вопросы в теме', options: [3, 4, 5] },
-  { key: 'answerSeconds', label: 'Время на ответ', options: [10, 20, 30, 45, 60], suffix: ' с' }
+  { key: 'answerSeconds', label: 'Время на ответ', options: [10, 20, 30, 45, 60, 90, 120], suffix: ' с' }
 ]
 const switches = [
   { key: 'specials', title: 'Особые вопросы', description: 'Аукцион, блиц, кот в мешке и другие сюрпризы.' },
@@ -187,8 +187,8 @@ function save() {
 .quiz-settings-section h3{margin:0;font-size:17px;font-weight:750;color:#f4f5f7;line-height:1.35}
 fieldset{border:0;margin:0;padding:0;min-width:0}
 legend{font-size:13px;font-weight:650;color:var(--muted);margin-bottom:7px}
-.quiz-options{display:flex;gap:5px}
-.quiz-options label{position:relative;display:grid;place-items:center;flex:1;min-width:0;min-height:44px;padding:8px 3px;text-align:center;border:1px solid var(--stroke);border-radius:10px;background:#121620;font-size:13px;font-weight:650;cursor:pointer}
+.quiz-options{display:flex;gap:5px;flex-wrap:wrap}
+.quiz-options label{position:relative;display:grid;place-items:center;flex:1 1 54px;min-width:0;min-height:44px;padding:8px 3px;text-align:center;border:1px solid var(--stroke);border-radius:10px;background:#121620;font-size:13px;font-weight:650;cursor:pointer}
 .quiz-options input{position:absolute;opacity:0;width:1px;height:1px}
 .quiz-options label.active{border-color:var(--accent);color:var(--accent);background:#c5f47712}
 .quiz-options label:focus-within{outline:2px solid var(--accent)}

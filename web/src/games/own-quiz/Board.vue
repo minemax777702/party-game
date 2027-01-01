@@ -4,6 +4,7 @@ import { gameClockKey } from '../../useGame.js'
 import UiButton from '../../components/UiButton.vue'
 import Avatar from '../../components/Avatar.vue'
 import Icon from '../../components/Icon.vue'
+import QuizMediaPlayer from './QuizMediaPlayer.vue'
 import { rank } from '../../state.js'
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
@@ -34,6 +35,8 @@ const scoreText=value=>new Intl.NumberFormat('ru-RU').format(value??0)
 const questionLength=computed(()=>String(party.value.question||'').length)
 const compactQuestion=computed(()=>questionLength.value>180)
 const hasMedia=computed(()=>visibleMedia.value.length>0)
+const hasPlayback=computed(()=>visibleMedia.value.some(item=>/^(audio|video)\//.test(item.mime)))
+const badgeFor=id=>party.value.answerBadges?.[id]||''
 const answer=ref(''),stake=ref(0)
 const submitted=computed(()=>party.value.submitted?.includes(myId.value))
 const eligible=computed(()=>party.value.eligible?.includes(myId.value))
@@ -45,6 +48,7 @@ const title=computed(()=>{
   if(props.state.paused)return 'Пауза'
   switch(step.value){
     case 'board':return chooser.value&&props.interactive?'Выбери вопрос':(byId.value[party.value.chooser]?.name||'Игрок')+' выбирает вопрос'
+    case 'media':return 'Смотрим и слушаем'
     case 'reading':return 'Внимание, вопрос'
     case 'buzz':return 'Кто знает ответ?'
     case 'answer':return respondent.value&&props.interactive?'Твой ответ':(byId.value[party.value.respondent]?.name||'Игрок')+' отвечает'
@@ -62,7 +66,6 @@ const title=computed(()=>{
   }
 })
 watch([()=>props.state.gameId,()=>props.state.round,()=>party.value.revision],()=>{answer.value='';stake.value=0})
-function mediaUrl(media){return '/game-media/own-quiz/'+media.id}
 const visibleMedia=computed(()=>step.value==='reveal'?party.value.answerMedia||[]:party.value.media||[])
 function send(action,fields={}){
   if(locked.value)return
@@ -78,7 +81,7 @@ function submitAnswer(action){
     <header class="quiz-header">
       <div class="quiz-brand"><span class="quiz-emblem"><Icon name="star" size="21"/></span><div><strong>Своя игра</strong><small>{{party.final?'Финал':'Раунд '+state.round+' / '+(party.rounds||state.total)}}</small></div></div>
       <div v-if="interactive" class="quiz-own-score"><small>Твой счёт</small><strong>{{scoreText(myScore)}}</strong></div>
-      <span v-if="party.timed" class="quiz-timer" :class="{urgent:seconds<=5&&!state.paused}"><Icon :name="state.paused?'pause':'timer'" size="19"/>{{state.paused?'Пауза':seconds+' с'}}</span>
+      <span v-if="party.timed&&step!=='media'&&!(step==='reveal'&&hasPlayback)" class="quiz-timer" :class="{urgent:seconds<=5&&!state.paused}"><Icon :name="state.paused?'pause':'timer'" size="19"/>{{state.paused?'Пауза':seconds+' с'}}</span>
     </header>
     <div v-if="step==='finished'" class="quiz-stage quiz-results">
       <Icon name="trophy" size="52"/><h1>Игра завершена</h1>
@@ -107,13 +110,13 @@ function submitAnswer(action){
         <p v-if="party.finalTheme" class="quiz-tag">{{party.finalTheme}}</p>
         <p v-if="party.question" class="quiz-question">{{party.question}}</p>
         <div v-if="visibleMedia.length&&!interactive" :key="state.gameId+':'+state.round+':'+party.selected+':'+party.part+':'+(step==='reveal')" class="quiz-media">
-          <template v-for="media in visibleMedia" :key="media.id">
-            <img v-if="media.mime.startsWith('image/')" :src="mediaUrl(media)" alt="Иллюстрация к вопросу">
-            <audio v-else-if="media.mime.startsWith('audio/')" :src="mediaUrl(media)" controls autoplay preload="metadata"/>
-            <video v-else :src="mediaUrl(media)" controls autoplay playsinline preload="metadata"/>
-          </template>
+          <QuizMediaPlayer :items="visibleMedia" :paused="state.paused" :active="step==='media'||step==='reveal'"/>
         </div>
         <p v-else-if="visibleMedia.length&&interactive" class="quiz-hint">Мультимедиа на телевизоре</p>
+        <template v-if="step==='media'">
+          <p class="quiz-hint">Время ответа начнётся после просмотра.</p>
+          <UiButton v-if="interactive&&chooser" variant="primary" :disabled="locked" @click="send('quizMediaContinue')">Просмотр завершён</UiButton>
+        </template>
         <template v-if="step==='finalThemes'">
           <p class="quiz-hint">{{byId[party.finalChooser]?.name}} исключает тему. Последняя останется в финале.</p>
           <div class="quiz-targets"><UiButton v-for="(theme,index) in party.finalThemes" :key="index" :disabled="!interactive||locked||party.finalChooser!==myId" @click="send('quizRemoveTheme',{value:index})">{{theme}}</UiButton></div>
@@ -121,9 +124,9 @@ function submitAnswer(action){
         <p v-if="step==='reading'" class="quiz-hint">Кнопка ответа скоро станет доступна.</p>
         <template v-if="step==='buzz'">
           <button v-if="interactive" type="button" class="quiz-buzzer" :disabled="!canBuzz" @click="send('quizBuzz')"><Icon name="bolt" size="34"/><strong>{{party.excluded?.includes(myId)?'Ты уже отвечал':'Хочу ответить'}}</strong><small v-if="canBuzz">Нажми первым</small></button>
-          <p v-if="party.last" class="quiz-hint">{{party.last}}. Можно перехватить вопрос.</p>
+          <p v-if="party.excluded?.length&&!interactive" class="quiz-hint">Другие игроки могут ответить</p>
         </template>
-        <div v-if="party.options?.length" class="quiz-targets quiz-choices">
+        <div v-if="party.options?.length&&step!=='media'" class="quiz-targets quiz-choices">
           <UiButton v-for="(option,index) in party.options" :key="option" :disabled="!interactive||locked||!((step==='answer'&&respondent)||(['finalAnswer','allAnswer'].includes(step)&&eligible&&!submitted))" @click="send(step==='answer'?'quizAnswer':'quizFinalAnswer',{text:option})"><span class="quiz-choice-index">{{String.fromCharCode(65+index)}}</span><span>{{option}}</span></UiButton>
         </div>
         <form v-if="interactive&&step==='answer'&&respondent&&!party.options?.length" class="quiz-answer" @submit.prevent="submitAnswer('quizAnswer')">
@@ -170,7 +173,7 @@ function submitAnswer(action){
       </div>
       <div class="quiz-scores" :class="{'few-players':players.length<=4}">
         <div v-for="player in players" :key="player.id" class="quiz-player" :class="{active:player.id===(party.respondent||party.chooser),offline:!player.connected}">
-          <Avatar :value="player.avatar"/><div><span>{{player.name}}</span><strong :class="{negative:player.score<0}">{{scoreText(player.score)}}</strong></div><span v-if="player.id===(party.respondent||party.chooser)" class="active-dot"></span>
+          <Avatar :value="player.avatar"/><div><span>{{player.name}}</span><strong :class="{negative:player.score<0}">{{scoreText(player.score)}}</strong></div><span v-if="badgeFor(player.id)" :class="['quiz-answer-badge',badgeFor(player.id)]" :title="badgeFor(player.id)==='correct'?'Верно':'Неверно'"><Icon :name="badgeFor(player.id)==='correct'?'check':'close'" size="14"/><span>{{badgeFor(player.id)==='correct'?'Верно':'Неверно'}}</span></span><span v-else-if="player.id===(party.respondent||party.chooser)" class="active-dot"></span>
         </div>
       </div>
     </template>
@@ -221,4 +224,23 @@ h1{font-size:22px;line-height:1.2;margin:0;overflow-wrap:anywhere;letter-spacing
 .quiz-tv .quiz-stage{flex:1;min-height:0;padding:15px 26px;gap:10px;overflow-y:auto;overflow-x:hidden;justify-content:safe center}.quiz-tv .quiz-stage>*{flex-shrink:0}.quiz-tv .quiz-stage h1{font-size:27px}.quiz-tv .quiz-question{font-size:36px;max-width:1050px;line-height:1.22}.quiz-tv .long-question .quiz-question{font-size:26px}.quiz-tv .has-media .quiz-question{font-size:22px}.quiz-tv .quiz-tag{font-size:15px}.quiz-tv .quiz-hint{font-size:16px}.quiz-tv .quiz-correct{font-size:40px}
 .quiz-tv .quiz-targets{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px}.quiz-tv .quiz-targets :deep(.ui-button){font-size:17px;min-height:38px;opacity:1;padding:7px 11px}.quiz-tv .quiz-media{max-width:920px;flex:1 1 0;min-height:70px;max-height:230px}.quiz-tv .quiz-media img,.quiz-tv .quiz-media video{max-height:200px}.quiz-tv .quiz-final-scores{max-height:150px;overflow:auto;max-width:780px}.quiz-tv .quiz-results{justify-content:safe center}
 @media(max-width:350px){.quiz-brand strong{font-size:14px}.quiz-emblem{width:30px;height:30px}.quiz-header{gap:5px}.quiz-timer{padding:6px;font-size:11px}.quiz-own-score strong{font-size:16px}.quiz-field,.quiz-stage{padding:11px}.quiz-player{padding:6px}.quiz-progress{width:74px}}
+
+.quiz-mobile{flex:0 0 auto;min-height:max-content}
+.quiz-mobile .quiz-field,.quiz-mobile .quiz-stage,.quiz-mobile .quiz-scores{flex:none;min-height:auto}
+.quiz-mobile .quiz-row,.quiz-mobile .quiz-field-heading,.quiz-mobile .quiz-pages{flex:none}
+.quiz-mobile .quiz-field{gap:9px;padding:12px}
+.quiz-mobile .quiz-row{gap:4px}
+.quiz-mobile .quiz-cell{font-size:clamp(11px,3.8vw,17px);min-height:44px}
+.quiz-mobile .quiz-stage{min-height:220px}
+.quiz-mobile .quiz-cells{gap:4px}
+.quiz-answer-badge{display:inline-flex;align-items:center;gap:3px;flex:none;padding:4px;border-radius:6px;line-height:1;font-weight:700}
+.quiz-player .quiz-answer-badge span{font-size:10px;overflow:visible}
+.quiz-answer-badge.correct{color:#c5f477;background:#35492b}
+.quiz-answer-badge.wrong{color:#ffb1ab;background:#503238}
+.quiz-player:has(.quiz-answer-badge.wrong){border-color:#805054}
+.quiz-tv .quiz-media{display:block;width:100%;max-width:900px;flex:0 0 auto;min-height:0;max-height:none}
+.quiz-tv .has-media{justify-content:flex-start}
+.quiz-tv .has-media .quiz-question{font-size:20px;margin:0}
+.quiz-tv .quiz-stage.has-media{gap:7px;padding:10px 20px}
+@media(max-width:380px){.quiz-mobile .quiz-answer-badge span{display:none}.quiz-mobile .quiz-field{padding:10px}.quiz-mobile .quiz-cells{gap:3px}}
 </style>

@@ -10,7 +10,7 @@ internal data class QuizSettings(
     val rounds: Int = 2,
     val categories: Int = 5,
     val questions: Int = 4,
-    val answerSeconds: Int = 20,
+    val answerSeconds: Int = 45,
     val negative: Boolean = true,
     val specials: Boolean = true,
     val final: Boolean = true,
@@ -20,7 +20,7 @@ internal data class QuizSettings(
     init {
         if (pack == null) require(rounds in 1..3 && categories in 3..6 && questions in 3..5)
         else require(rounds == pack.rounds.size && rounds in 1..24 && categories in 1..64 && questions in 1..32)
-        require(answerSeconds in setOf(10, 20, 30, 45, 60))
+        require(answerSeconds in setOf(10, 20, 30, 45, 60, 90, 120))
     }
     private companion object { const val serialVersionUID = 1L }
 }
@@ -59,7 +59,9 @@ internal data class QuizState(
     var reviewVotes: Map<String, Boolean> = emptyMap(),
     var soundEvent: String? = null,
     var soundSequence: Int = 0,
-    var boardPage: Int = 0
+    var boardPage: Int = 0,
+    var mediaNext: String? = null,
+    var answerBadges: Map<String, String>? = null
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
@@ -88,7 +90,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         order = state.order.toList(), themeNames = state.themeNames.toList(), cells = state.cells.toList(),
         used = LinkedHashSet(state.used), excluded = LinkedHashSet(state.excluded),
         stakes = LinkedHashMap(state.stakes), submissions = LinkedHashMap(state.submissions),
-        finalResults = LinkedHashMap(state.finalResults), reviewVotes = LinkedHashMap(state.reviewVotes)
+        finalResults = LinkedHashMap(state.finalResults), reviewVotes = LinkedHashMap(state.reviewVotes), answerBadges = LinkedHashMap(state.answerBadges.orEmpty())
     )
     override fun restoreState(state: Serializable) = copyState(state as QuizState)
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
@@ -117,7 +119,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         "library" to library?.summaries().orEmpty()
     ))
     override val commands: Map<String, CommandDecoder> = listOf("quizSelect", "quizBuzz", "quizAnswer",
-        "quizTarget", "quizStake", "quizFinalAnswer", "quizContinue", "quizPass", "quizRemoveTheme", "quizReview", "quizPage").associateWith { action ->
+        "quizTarget", "quizStake", "quizFinalAnswer", "quizContinue", "quizPass", "quizRemoveTheme", "quizReview", "quizPage", "quizMediaContinue").associateWith { action ->
         { p: CommandPayload ->
             QuizCommand(action, p.requiredInt("revision"),
                 if (action in setOf("quizSelect", "quizStake", "quizRemoveTheme", "quizPage")) p.requiredInt("value") else -1,
@@ -167,6 +169,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         }
         s.cells = cells
         s.boardPage = 0
+        s.answerBadges = emptyMap()
         s.used = emptySet()
         s.selected = -1
         s.respondent = null
@@ -177,7 +180,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         s.last = ""
         s.revealed = ""
         sound(s, "round")
-        stage(c, "board", 30)
+        stage(c, "board", 90)
     }
 
     private fun question(s: QuizState): QuizQuestion = if (s.isFinal) checkNotNull(s.finalQuestion)
@@ -204,7 +207,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
     private fun boardPages(s: QuizState): List<List<Int>> {
         val byTheme = s.cells.indices.groupBy { s.cells[it].theme }
         return byTheme.keys.sorted().chunked(6).flatMap { themes ->
-            val chunks = themes.map { byTheme.getValue(it).chunked(5) }
+            val chunks = themes.map { byTheme.getValue(it).chunked(6) }
             (0 until chunks.maxOf { it.size }).map { column ->
                 chunks.flatMap { it.getOrNull(column).orEmpty() }
             }
@@ -233,25 +236,55 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         s.revealed = ""
         s.reviewText = ""
         s.reviewVotes = emptyMap()
+        s.answerBadges = emptyMap()
+        s.mediaNext = null
         sound(s, if (question(s).kind == "normal") "select" else "special")
         when (question(s).kind) {
-            "auction" -> stage(c, "auction", 20)
-            "cat" -> stage(c, "cat", 20)
+            "auction" -> stage(c, "auction", 45)
+            "cat" -> stage(c, "cat", 45)
             "norisk" -> startAnswer(c, s.chooser)
-            "stakeall" -> stage(c, "allStake", 20)
-            "gift" -> stage(c, "cat", 20)
+            "stakeall" -> stage(c, "allStake", 45)
+            "gift" -> stage(c, "cat", 45)
             "allin" -> {
                 s.respondent = s.chooser
                 s.value = c.scores.getValue(s.chooser).takeIf { it > 0 } ?: s.value
-                stage(c, "answer", c.settings.answerSeconds)
+                showQuestion(c, "answer")
             }
-            else -> stage(c, "reading", if (question(s).media.any { it.mime.startsWith("audio/") || it.mime.startsWith("video/") }) 30 else if (question(s).media.isNotEmpty()) 8 else 3)
+            else -> showQuestion(c, "reading")
         }
+    }
+
+    private fun hasPlayback(question: QuizQuestion) = question.media.any {
+        it.mime.startsWith("audio/") || it.mime.startsWith("video/")
+    }
+
+    private fun showQuestion(c: PartyMatchContext<QuizState, QuizSettings>, next: String) {
+        val s = c.state
+        if (hasPlayback(activeQuestion(s))) {
+            s.mediaNext = next
+            stage(c, "media", 600)
+        } else startTimedQuestion(c, next)
+    }
+
+    private fun startTimedQuestion(c: PartyMatchContext<QuizState, QuizSettings>, next: String) {
+        c.state.mediaNext = null
+        val duration = when (next) {
+            "reading" -> (activeQuestion(c.state).prompt.length / 15 + 5).coerceIn(8, 30)
+            "buzz" -> 30
+            else -> c.settings.answerSeconds
+        }
+        stage(c, next, duration)
+    }
+
+    private fun finishMedia(c: PartyMatchContext<QuizState, QuizSettings>) {
+        val next = c.state.mediaNext ?: "buzz"
+        startTimedQuestion(c, if (next == "reading") "buzz" else next)
     }
 
     private fun startAnswer(c: PartyMatchContext<QuizState, QuizSettings>, player: String) {
         c.state.respondent = player
-        stage(c, "answer", c.settings.answerSeconds)
+        if (c.state.step == "buzz") stage(c, "answer", c.settings.answerSeconds)
+        else showQuestion(c, "answer")
     }
 
     private fun finishAuction(c: PartyMatchContext<QuizState, QuizSettings>) {
@@ -269,7 +302,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         s.last = text
         s.revealed = if (question(s).kind == "gift") "Подарочные очки" else if (question(s).kind == "blitz")
             question(s).parts.joinToString(" · ") { it.answers.first() } else question(s).answers.first()
-        stage(c, "reveal", 7)
+        stage(c, "reveal", if (activeQuestion(s).answerMedia.any { it.mime.startsWith("audio/") || it.mime.startsWith("video/") }) 600 else 15)
     }
 
     private fun answer(c: PartyMatchContext<QuizState, QuizSettings>, text: String) {
@@ -278,7 +311,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         if (!right && c.settings.review && activeQuestion(s).options.orEmpty().isEmpty() && normalizeAnswer(text).isNotBlank()) {
             s.reviewText = text
             s.reviewVotes = emptyMap()
-            stage(c, "review", 15)
+            stage(c, "review", 30)
             return
         }
         resolveAnswer(c, right)
@@ -293,23 +326,24 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         sound(s, if (right) "correct" else "wrong")
         if (right && q.kind == "blitz" && s.part + 1 < q.parts.size) {
             s.part++
-            stage(c, "answer", c.settings.answerSeconds)
+            showQuestion(c, "answer")
             return
         }
         if (right) {
-            val before = c.scores.getValue(player)
             award(c, player, if (q.kind == "norisk") 2 * s.value else s.value)
+            s.answerBadges = s.answerBadges.orEmpty() + (player to "correct")
             s.chooser = player
-            reveal(c, "Верно! +${c.scores.getValue(player) - before}")
+            reveal(c, "Правильный ответ")
         } else {
             if (q.kind != "norisk") award(c, player, -s.value)
             s.excluded = s.excluded + player
-            s.last = "Неверно"
+            s.answerBadges = s.answerBadges.orEmpty() + (player to "wrong")
+            s.last = ""
             s.respondent = null
             s.part = 0
             if (q.kind in setOf("auction", "cat", "allin", "norisk") || s.excluded.size == s.order.size)
                 reveal(c, "Правильного ответа нет")
-            else stage(c, "buzz", 12)
+            else stage(c, "buzz", 30)
         }
     }
 
@@ -325,8 +359,9 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
             s.respondent = null
             s.last = ""
             s.revealed = ""
+            s.answerBadges = emptyMap()
             availablePage(s)
-            stage(c, "board", 30)
+            stage(c, "board", 90)
         } else if (c.round < c.settings.rounds) {
             c.round++
             open(c)
@@ -336,6 +371,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
             s.selected = -1
             s.respondent = null
             s.finalQuestion = null
+            s.answerBadges = emptyMap()
             s.finalTheme = ""
             s.finalOptions = c.settings.pack?.finals ?: listOf("Наука", "География", "История науки").zip(QuizQuestions.finalQuestions).map { (theme, question) -> QuizFinal(theme, question) }
             s.finalChooser = eligibleFinal(c).minByOrNull { c.scores.getValue(it) }.orEmpty()
@@ -345,7 +381,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
             s.last = ""
             s.revealed = ""
             sound(s, "special")
-            if (s.finalOptions.size == 1) selectFinal(c) else stage(c, "finalThemes", 20)
+            if (s.finalOptions.size == 1) selectFinal(c) else stage(c, "finalThemes", 45)
         } else {
             s.step = "finished"
             s.revision++
@@ -359,7 +395,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         val selected = s.finalOptions.single()
         s.finalQuestion = selected.question
         s.finalTheme = selected.theme
-        stage(c, "finalStake", 30)
+        stage(c, "finalStake", 60)
     }
 
     private fun removeTheme(c: PartyMatchContext<QuizState, QuizSettings>, index: Int) {
@@ -370,7 +406,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         else {
             val eligible = eligibleFinal(c)
             s.finalChooser = eligible[(eligible.indexOf(s.finalChooser) + 1) % eligible.size]
-            stage(c, "finalThemes", 20)
+            stage(c, "finalThemes", 45)
         }
     }
 
@@ -388,7 +424,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
     private fun allAnswers(c: PartyMatchContext<QuizState, QuizSettings>) {
         val s = c.state
         s.order.forEach { if (it !in s.stakes) s.stakes = s.stakes + (it to 0) }
-        stage(c, "allAnswer", c.settings.answerSeconds)
+        showQuestion(c, "allAnswer")
     }
 
     private fun finishAll(c: PartyMatchContext<QuizState, QuizSettings>) {
@@ -405,7 +441,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
     private fun finalAnswers(c: PartyMatchContext<QuizState, QuizSettings>) {
         val s = c.state
         eligibleFinal(c).forEach { player -> if (player !in s.stakes) s.stakes = s.stakes + (player to 0) }
-        stage(c, "finalAnswer", c.settings.answerSeconds)
+        showQuestion(c, "finalAnswer")
     }
 
     private fun finishFinal(c: PartyMatchContext<QuizState, QuizSettings>) {
@@ -478,6 +514,10 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
                 s.submissions = s.submissions + (player to command.text)
                 if (s.submissions.size == s.stakes.size) { if (s.isFinal) finishFinal(c) else finishAll(c) }
             }
+            "quizMediaContinue" -> {
+                check(s.step == "media" && player == s.chooser)
+                finishMedia(c)
+            }
             "quizContinue" -> {
                 check(s.step == "reveal" && player == s.chooser)
                 advance(c)
@@ -494,7 +534,8 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
         val s = c.state
         when (s.step) {
             "board" -> { availablePage(s); select(c, boardPages(s)[s.boardPage].first { it !in s.used }) }
-            "reading" -> { sound(s, "ready"); stage(c, "buzz", 12) }
+            "media" -> finishMedia(c)
+            "reading" -> { sound(s, "ready"); stage(c, "buzz", 30) }
             "buzz" -> { sound(s, "timeout"); reveal(c, "Время истекло") }
             "answer" -> answer(c, "")
             "review" -> resolveAnswer(c, s.reviewVotes.values.count { it } * 2 > s.order.size - 1)
@@ -514,7 +555,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
     override fun publicState(c: PartyMatchContext<QuizState, QuizSettings>): MatchPublicState {
         val s = c.state
         val reveal = s.step in setOf("reveal", "finished")
-        val showQuestion = s.step in setOf("reading", "buzz", "answer", "review", "finalAnswer", "allAnswer", "reveal")
+        val showQuestion = s.step in setOf("media", "reading", "buzz", "answer", "review", "finalAnswer", "allAnswer", "reveal")
         val submitted = when (s.step) {
             "auction", "finalStake", "allStake" -> s.stakes.keys
             "finalAnswer", "allAnswer" -> s.submissions.keys
@@ -542,6 +583,7 @@ private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<Quiz
             "finalChooser" to s.finalChooser, "finalTheme" to s.finalTheme,
             "reviewText" to if (s.step == "review") s.reviewText else null,
             "answer" to if (reveal) s.revealed else null, "last" to s.last,
+            "answerBadges" to s.answerBadges.orEmpty(),
             "options" to if (showQuestion) activeQuestion(s).options.orEmpty() else emptyList<String>(),
             "submitted" to submitted.toList(),
             "eligible" to if (s.isFinal) (if (s.step == "finalStake") eligibleFinal(c) else s.stakes.keys.toList()) else s.order,
