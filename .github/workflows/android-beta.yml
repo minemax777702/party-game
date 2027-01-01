@@ -85,7 +85,7 @@ jobs:
           fi
           npm test
       - name: Save dependency lock for review
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: npm-lock
           path: web/package-lock.json
@@ -116,7 +116,7 @@ jobs:
           npm run test:ui
       - name: Upload UI verification captures
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: party-game-ui
           path: web/test-output/*.png
@@ -175,7 +175,7 @@ jobs:
                   print(f"| {item.filename} | {item.compress_size:,} |")
           PY
       - name: Upload build metrics
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-metrics
           path: build-metrics.json
@@ -185,7 +185,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/party-game.jks"
       - name: Upload installable APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: party-game-beta-apk
           path: party-game.apk
