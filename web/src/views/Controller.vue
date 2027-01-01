@@ -147,7 +147,7 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
       <UiButton variant="primary" icon="play" :disabled="!canStart||!chosenVariant" @click="startWithVariant">Начать игру</UiButton>
     </div>
   </Modal>
-  <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" contained @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" :import-package="importPackage" :game-request="gameRequest" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
+  <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" contained :tall="selectedGame?.id==='own-quiz'" @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" :import-package="importPackage" :game-request="gameRequest" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
   <Modal v-if="modal==='room-settings' && me?.host" title="Настройки комнаты" @close="modal=''">
     <div class="room-settings">
       <section v-if="state.phase==='LOBBY'" class="settings-section">

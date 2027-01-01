@@ -18,7 +18,8 @@ internal data class QuizSettings(
     val review: Boolean = false
 ) : PartyGameSettings, Serializable {
     init {
-        require(rounds in 1..3 && categories in 3..6 && questions in 3..5)
+        if (pack == null) require(rounds in 1..3 && categories in 3..6 && questions in 3..5)
+        else require(rounds == pack.rounds.size && rounds in 1..24 && categories in 1..64 && questions in 1..32)
         require(answerSeconds in setOf(10, 20, 30, 45, 60))
     }
     private companion object { const val serialVersionUID = 1L }
@@ -57,12 +58,13 @@ internal data class QuizState(
     var reviewText: String = "",
     var reviewVotes: Map<String, Boolean> = emptyMap(),
     var soundEvent: String? = null,
-    var soundSequence: Int = 0
+    var soundSequence: Int = 0,
+    var boardPage: Int = 0
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
 
-private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
+private class QuizRules(private val library: QuizLibrary?) : PartyLifecycle<QuizState, QuizSettings> {
     override val descriptor = GameDescriptor("own-quiz", "Своя игра", 2, 8)
     private var configured = QuizSettings()
     override fun defaultSettings() = QuizSettings()
@@ -73,10 +75,14 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     }
 
     fun importedSettings(pack: QuizPack): QuizSettings = configured.copy(
-        rounds = pack.rounds.size, categories = pack.rounds.maxOf { it.themes.size }.coerceIn(3, 6),
-        questions = pack.rounds.maxOf { round -> round.cells.groupingBy { it.theme }.eachCount().values.maxOrNull() ?: 1 }.coerceIn(3, 5),
+        rounds = pack.rounds.size, categories = pack.rounds.maxOf { it.themes.size },
+        questions = pack.rounds.maxOf { round -> round.cells.groupingBy { it.theme }.eachCount().values.maxOrNull() ?: 1 },
         final = pack.finals.isNotEmpty(), pack = pack
     )
+    fun currentPack() = configured.pack
+    private fun builtinSettings() = QuizSettings(answerSeconds = configured.answerSeconds,
+        negative = configured.negative, specials = configured.specials, review = configured.review, final = configured.final)
+
     override fun createState(random: Random) = QuizState()
     override fun copyState(state: QuizState) = state.copy(
         order = state.order.toList(), themeNames = state.themeNames.toList(), cells = state.cells.toList(),
@@ -86,26 +92,35 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     )
     override fun restoreState(state: Serializable) = copyState(state as QuizState)
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
-        "quizSettings" to { p -> QuizSettings(p.requiredInt("rounds"), p.requiredInt("categories"),
-            p.requiredInt("questions"), p.requiredInt("answerSeconds"), p.requiredBoolean("negative"),
-            p.requiredBoolean("specials"), p.requiredBoolean("final"), configured.pack, p["review"] as? Boolean ?: false).let { value ->
-                configured.pack?.let { pack -> value.copy(rounds = pack.rounds.size, categories = configured.categories,
-                    questions = configured.questions, final = value.final && pack.finals.isNotEmpty()) } ?: value
-            } },
-        "quizBuiltin" to { configured.copy(pack = null) }
+        "quizSettings" to { p ->
+            val pack = configured.pack
+            QuizSettings(if (pack == null) p.requiredInt("rounds") else configured.rounds,
+                if (pack == null) p.requiredInt("categories") else configured.categories,
+                if (pack == null) p.requiredInt("questions") else configured.questions,
+                p.requiredInt("answerSeconds"), p.requiredBoolean("negative"),
+                p.requiredBoolean("specials"), p.requiredBoolean("final") && (pack == null || pack.finals.isNotEmpty()),
+                pack, p["review"] as? Boolean ?: false)
+        },
+        "quizBuiltin" to { builtinSettings() },
+        "quizChoosePack" to { p -> importedSettings(requireNotNull(library).load(p.requiredString("packageId"))) },
+        "quizDeletePack" to { p ->
+            val id = p.requiredString("packageId")
+            requireNotNull(library).delete(id)
+            if (configured.pack?.id == id) builtinSettings() else configured
+        }
     )
     override fun lobbyFields(settings: QuizSettings) = mapOf("quizSettings" to mapOf(
         "rounds" to settings.rounds, "categories" to settings.categories, "questions" to settings.questions,
         "answerSeconds" to settings.answerSeconds, "negative" to settings.negative,
         "specials" to settings.specials, "final" to settings.final, "review" to settings.review,
-        "package" to settings.pack?.let { mapOf("name" to it.name, "rounds" to it.rounds.size,
-            "questions" to it.rounds.sumOf { round -> round.cells.size }, "finals" to it.finals.size, "skipped" to it.skipped) }
+        "package" to settings.pack?.summary(),
+        "library" to library?.summaries().orEmpty()
     ))
     override val commands: Map<String, CommandDecoder> = listOf("quizSelect", "quizBuzz", "quizAnswer",
-        "quizTarget", "quizStake", "quizFinalAnswer", "quizContinue", "quizPass", "quizRemoveTheme", "quizReview").associateWith { action ->
+        "quizTarget", "quizStake", "quizFinalAnswer", "quizContinue", "quizPass", "quizRemoveTheme", "quizReview", "quizPage").associateWith { action ->
         { p: CommandPayload ->
             QuizCommand(action, p.requiredInt("revision"),
-                if (action in setOf("quizSelect", "quizStake", "quizRemoveTheme")) p.requiredInt("value") else -1,
+                if (action in setOf("quizSelect", "quizStake", "quizRemoveTheme", "quizPage")) p.requiredInt("value") else -1,
                 if (action in setOf("quizAnswer", "quizTarget", "quizFinalAnswer", "quizReview"))
                     p.requiredString("text").also { require(it.length in 1..200 && it.none(Char::isISOControl)) } else "")
         }
@@ -151,6 +166,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             }
         }
         s.cells = cells
+        s.boardPage = 0
         s.used = emptySet()
         s.selected = -1
         s.respondent = null
@@ -185,9 +201,25 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     private fun eligibleFinal(c: PartyMatchContext<QuizState, QuizSettings>) =
         c.state.order.filter { c.scores.getValue(it) > 0 }
 
+    private fun boardPages(s: QuizState): List<List<Int>> {
+        val byTheme = s.cells.indices.groupBy { s.cells[it].theme }
+        return byTheme.keys.sorted().chunked(6).flatMap { themes ->
+            val chunks = themes.map { byTheme.getValue(it).chunked(5) }
+            (0 until chunks.maxOf { it.size }).map { column ->
+                chunks.flatMap { it.getOrNull(column).orEmpty() }
+            }
+        }
+    }
+
+    private fun availablePage(s: QuizState) {
+        val pages = boardPages(s)
+        if (pages.getOrNull(s.boardPage)?.any { it !in s.used } != true)
+            s.boardPage = pages.indexOfFirst { page -> page.any { it !in s.used } }.coerceAtLeast(0)
+    }
+
     private fun select(c: PartyMatchContext<QuizState, QuizSettings>, index: Int) {
         val s = c.state
-        require(index in s.cells.indices && index !in s.used) { "Вопрос недоступен" }
+        require(index in s.cells.indices && index !in s.used && index in boardPages(s)[s.boardPage]) { "Вопрос недоступен" }
         s.selected = index
         s.used = s.used + index
         s.value = s.cells[index].cost
@@ -293,6 +325,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             s.respondent = null
             s.last = ""
             s.revealed = ""
+            availablePage(s)
             stage(c, "board", 30)
         } else if (c.round < c.settings.rounds) {
             c.round++
@@ -393,6 +426,12 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         val player = request.player
         check(c.phase == MatchPhase.PLAYING && command.revision == s.revision) { "Состояние игры изменилось" }
         when (command.action) {
+            "quizPage" -> {
+                check(s.step == "board" && player == s.chooser)
+                require(command.index in boardPages(s).indices)
+                s.boardPage = command.index
+                s.revision++
+            }
             "quizSelect" -> {
                 check(s.step == "board" && player == s.chooser)
                 select(c, command.index)
@@ -454,7 +493,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     override fun tick(c: PartyMatchContext<QuizState, QuizSettings>): Boolean {
         val s = c.state
         when (s.step) {
-            "board" -> select(c, s.cells.indices.first { it !in s.used })
+            "board" -> { availablePage(s); select(c, boardPages(s)[s.boardPage].first { it !in s.used }) }
             "reading" -> { sound(s, "ready"); stage(c, "buzz", 12) }
             "buzz" -> { sound(s, "timeout"); reveal(c, "Время истекло") }
             "answer" -> answer(c, "")
@@ -482,12 +521,16 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             "review" -> s.reviewVotes.keys
             else -> emptySet()
         }
+        val pages = boardPages(s)
+        val visibleCells = pages.getOrNull(s.boardPage).orEmpty()
         val data = linkedMapOf<String, Any?>(
             "step" to s.step, "revision" to s.revision, "chooser" to s.chooser,
             "soundEvent" to s.soundEvent, "soundSequence" to s.soundSequence,
-            "themes" to s.themeNames, "cells" to s.cells.mapIndexed { index, cell ->
+            "themes" to s.themeNames, "cells" to visibleCells.map { index ->
+                val cell = s.cells[index]
                 mapOf("index" to index, "theme" to cell.theme, "cost" to cell.cost, "used" to (index in s.used))
-            }, "selected" to s.selected, "respondent" to s.respondent, "excluded" to s.excluded.toList(),
+            },
+            "boardPage" to s.boardPage, "boardPages" to pages.size, "usedCount" to s.used.size, "totalCount" to s.cells.size, "selected" to s.selected, "respondent" to s.respondent, "excluded" to s.excluded.toList(),
             "kind" to if (s.selected >= 0 || s.finalQuestion != null && s.isFinal) question(s).kind else null,
             "value" to s.value, "part" to s.part + 1, "final" to s.isFinal,
             "rounds" to c.settings.rounds + if (c.settings.final) 1 else 0,
@@ -513,18 +556,31 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
 
 object OwnQuizGame {
     fun create(clock: () -> Long, random: Random = Random.Default, directory: File? = null): RegisteredGame {
-        val rules = QuizRules()
-        val match = PartyMatch(rules, clock, random)
         val root = directory?.let { File(it, "packs").apply { check(isDirectory || mkdirs()) } }
+        val library = root?.let(::QuizLibrary)
+        val rules = QuizRules(library)
+        val match = PartyMatch(rules, clock, random)
         return object : RegisteredGame by match, GamePackageSupport {
             override fun importPackage(input: InputStream) {
                 check(!match.active) { "Импорт доступен только в лобби" }
                 val storage = requireNotNull(root) { "Хранилище пакетов недоступно" }
-                // Retain the newest two previous packages for the room checkpoint and its backup.
-                storage.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("[a-f0-9]{32}")) }
-                    ?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.deleteRecursively() }
+                val collection = requireNotNull(library)
+                collection.checkCapacity()
                 val pack = QuizPackage.read(input, storage)
-                match.configure(rules.importedSettings(pack))
+                try {
+                    collection.save(pack)
+                    match.configure(rules.importedSettings(pack))
+                } catch (failure: Exception) {
+                    collection.discard(pack.id)
+                    throw failure
+                }
+            }
+
+            override fun restoreState(saved: Serializable) {
+                match.restoreState(saved)
+                rules.currentPack()?.let { pack ->
+                    if (root?.resolve(pack.id)?.isDirectory == true) runCatching { library?.save(pack) }
+                }
             }
 
             override fun media(id: String): GameMedia? {

@@ -105,6 +105,45 @@ class QuizPackageTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun importsManyThemesAndRetainsLibraryAcrossNewRooms() {
+        val dir = Files.createTempDirectory("quiz-library").toFile()
+        try {
+            val themes = (1..8).joinToString("") { theme ->
+                "<theme name=\"Тема $theme\"><questions>" +
+                    (1..7).joinToString("") { question ->
+                        "<question price=\"100\"><scenario><atom>Вопрос $theme-$question</atom></scenario><right><answer>Ответ</answer></right></question>"
+                    } + "</questions></theme>"
+            }
+            val content = "<package name=\"Большой пакет\" version=\"4\"><rounds>" +
+                (1..4).joinToString("") { "<round><themes>$themes</themes></round>" } + "</rounds></package>"
+            val first = OwnQuizGame.create({0L}, directory=dir)
+            (first as GamePackageSupport).importPackage(ByteArrayInputStream(zip(content)))
+            val settings = first.lobbyFields()["quizSettings"] as Map<*,*>
+            val pack = settings["package"] as Map<*,*>
+            assertEquals(4, pack["rounds"])
+            assertEquals(32, pack["themes"])
+            assertEquals(224, pack["questions"])
+            val id = pack["id"] as String
+            first.close()
+            val next = OwnQuizGame.create({0L}, directory=dir)
+            fun configure(action: String) {
+                next.configure(next.settingsActions.getValue(action)(mapOf("packageId" to id)))
+            }
+            val reopened = next.lobbyFields()["quizSettings"] as Map<*,*>
+            assertEquals(1, (reopened["library"] as List<*>).size)
+            configure("quizChoosePack")
+            assertEquals(pack, (next.lobbyFields()["quizSettings"] as Map<*,*>)["package"])
+            configure("quizBuiltin")
+            assertNull((next.lobbyFields()["quizSettings"] as Map<*,*>)["package"])
+            assertEquals(1, ((next.lobbyFields()["quizSettings"] as Map<*,*>)["library"] as List<*>).size)
+            configure("quizChoosePack")
+            configure("quizDeletePack")
+            assertNull((next.lobbyFields()["quizSettings"] as Map<*,*>)["package"])
+            assertTrue(((next.lobbyFields()["quizSettings"] as Map<*,*>)["library"] as List<*>).isEmpty())
+            assertFalse(dir.resolve("packs").resolve(id).exists())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun rejectsTraversalAndXmlEntities() {
         val dir = Files.createTempDirectory("quiz-reject").toFile()
         try {
@@ -133,7 +172,7 @@ class QuizPackageTest {
             val party = fields["party"] as Map<*,*>
             assertNull(party["question"])
             assertNull(party["answer"])
-            val resource = dir.resolve("packs").listFiles()!!.single().listFiles()!!.single()
+            val resource = dir.resolve("packs").listFiles()!!.single().listFiles()!!.single { it.name.matches(Regex("[a-f0-9]{32}")) }
             assertNull(support.media(resource.name))
         } finally { dir.deleteRecursively() }
     }

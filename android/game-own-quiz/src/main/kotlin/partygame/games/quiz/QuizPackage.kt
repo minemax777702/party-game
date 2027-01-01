@@ -30,7 +30,7 @@ internal data class QuizPack(
 }
 
 internal object QuizPackage {
-    private const val XML_LIMIT = 512 * 1024
+    private const val XML_LIMIT = 2 * 1024 * 1024
     private const val ENTRY_LIMIT = GamePackageLimits.MAX_ENTRY_BYTES
     private const val TOTAL_LIMIT = GamePackageLimits.MAX_EXPANDED_BYTES
     private val mimeTypes = mapOf(
@@ -130,17 +130,20 @@ internal object QuizPackage {
         val rounds = arrayListOf<QuizRound>()
         val finals = arrayListOf<QuizFinal>()
         val roundElements = root.child("rounds")?.children("round").orEmpty()
-        require(roundElements.size in 1..4) { "Поддерживаются до трёх обычных раундов и один финал" }
+        require(roundElements.size in 1..25) { "В пакете больше 25 раундов" }
+        var questionCount = 0
         for (round in roundElements) {
             val final = round.getAttribute("type") == "final"
             val themes = arrayListOf<String>()
             val cells = arrayListOf<QuizCell>()
             val themeElements = round.child("themes")?.children("theme").orEmpty()
-            require(themeElements.size <= if (final) 12 else 6) { "В раунде слишком много тем" }
+            require(themeElements.size <= 64) { "В раунде больше 64 тем" }
             for (theme in themeElements) {
                 val themeName = cleanText(theme.getAttribute("name"), 80)
                 val questions = theme.child("questions")?.children("question").orEmpty()
-                require(questions.size <= if (final) 12 else 5) { "В теме слишком много вопросов" }
+                require(questions.size <= 32) { "В теме больше 32 вопросов" }
+                questionCount += questions.size
+                require(questionCount <= 2000) { "В пакете больше 2000 вопросов" }
                 val accepted = questions.mapNotNull { element ->
                     try {
                         val q = parseQuestion(element, version, media, final)
@@ -155,7 +158,7 @@ internal object QuizPackage {
             }
             if (!final && cells.isNotEmpty()) rounds.add(QuizRound(themes, cells))
         }
-        require(rounds.size in 1..3 && finals.size <= 12) { "В пакете нет поддерживаемых обычных вопросов или слишком много раундов" }
+        require(rounds.size in 1..24 && finals.size <= 64) { "В пакете нет обычных вопросов либо превышен предел раундов или финальных вопросов" }
         return QuizPack(packId, name, rounds, finals, skipped)
     }
 

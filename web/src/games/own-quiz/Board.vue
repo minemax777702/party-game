@@ -18,14 +18,16 @@ const participating=computed(()=>Boolean(byId.value[myId.value]))
 const locked=computed(()=>props.disabled||props.state.paused||!participating.value)
 const remaining=inject(gameClockKey,ref(0))
 const seconds=computed(()=>Math.ceil(remaining.value/1000))
-const rows=computed(()=>(party.value.themes||[]).map((theme,index)=>({theme,cells:(party.value.cells||[]).filter(cell=>cell.theme===index)})))
+const rows=computed(()=>(party.value.themes||[]).map((theme,index)=>({theme,index,cells:(party.value.cells||[]).filter(cell=>cell.theme===index)})).filter(row=>row.cells.length))
+const boardPage=computed(()=>party.value.boardPage??0)
+const boardPages=computed(()=>party.value.boardPages??1)
 const columns=computed(()=>Math.max(1,...rows.value.map(row=>row.cells.length)))
 const names={auction:'Аукцион',cat:'Кот в мешке',allin:'Ва-банк',blitz:'Блиц',norisk:'Без риска',stakeall:'Ставки для всех',gift:'Подарок',normal:'Вопрос'}
 const kind=computed(()=>names[party.value.kind]||'Вопрос')
 const myScore=computed(()=>byId.value[myId.value]?.score??0)
 const activeName=computed(()=>byId.value[party.value.respondent||party.value.chooser]?.name||'Игрок')
-const usedCount=computed(()=>(party.value.cells||[]).filter(cell=>cell.used).length)
-const totalCount=computed(()=>party.value.cells?.length||0)
+const usedCount=computed(()=>party.value.usedCount??(party.value.cells||[]).filter(cell=>cell.used).length)
+const totalCount=computed(()=>party.value.totalCount??party.value.cells?.length??0)
 const canBuzz=computed(()=>!locked.value&&!party.value.excluded?.includes(myId.value))
 const progress=computed(()=>totalCount.value?usedCount.value/totalCount.value:0)
 const scoreText=value=>new Intl.NumberFormat('ru-RU').format(value??0)
@@ -83,9 +85,14 @@ function submitAnswer(action){
       <div v-for="player in standings" :key="player.id" class="quiz-result"><strong>{{player.rank}}.</strong><Avatar :value="player.avatar"/><span>{{player.name}}</span><b>{{player.score}}</b></div>
     </div>
     <template v-else>
-      <div v-if="step==='board'" class="quiz-field">
+      <div v-if="step==='board'" class="quiz-field" :class="{'paged-field':boardPages>1}">
         <div class="quiz-field-heading"><div><small class="quiz-overline">Игровое поле</small><h1>{{title}}</h1></div><div class="quiz-progress"><span>{{totalCount-usedCount}} осталось</span><div class="quiz-progress-track"><i :style="{width:progress*100+'%'}"></i></div></div></div>
-        <div v-for="row in rows" :key="row.theme" class="quiz-row" :style="{'--columns':columns}">
+        <div v-if="boardPages>1" class="quiz-pages">
+          <UiButton v-if="interactive" type="button" :disabled="locked||!chooser||boardPage===0" @click="send('quizPage',{value:boardPage-1})">Назад</UiButton>
+          <span>Страница {{boardPage+1}} из {{boardPages}}</span>
+          <UiButton v-if="interactive" type="button" :disabled="locked||!chooser||boardPage+1>=boardPages" @click="send('quizPage',{value:boardPage+1})">Далее</UiButton>
+        </div>
+        <div v-for="row in rows" :key="row.index" class="quiz-row" :style="{'--columns':columns}">
           <strong>{{row.theme}}</strong>
           <div class="quiz-cells">
             <button v-for="cell in row.cells" :key="cell.index" type="button" class="quiz-cell" :class="{used:cell.used}"
@@ -206,7 +213,7 @@ h1{font-size:22px;line-height:1.2;margin:0;overflow-wrap:anywhere;letter-spacing
 .quiz-tv{height:100%;gap:10px;overflow:hidden}
 .quiz-tv .quiz-header{min-height:42px}.quiz-tv .quiz-brand strong{font-size:22px}.quiz-tv .quiz-brand small{font-size:13px}.quiz-tv .quiz-emblem{width:42px;height:42px}.quiz-tv .quiz-timer{font-size:19px;padding:8px 13px}
 .quiz-tv .quiz-field{flex:1;display:grid;grid-auto-rows:minmax(0,1fr);grid-template-rows:auto;padding:14px 18px;gap:6px;overflow:hidden}
-.quiz-tv .quiz-field-heading{padding-bottom:3px}.quiz-tv h1{font-size:28px}.quiz-tv .quiz-overline{font-size:13px}.quiz-tv .quiz-progress{width:150px;font-size:13px}
+.quiz-pages{display:flex;align-items:center;justify-content:center;gap:8px;color:#c3cee2;font-size:12px;min-width:0;flex:none}.quiz-pages span{white-space:nowrap}.quiz-pages :deep(.ui-button){width:auto;min-width:0;flex:1;padding:8px;min-height:40px;font-size:12px}.quiz-tv .quiz-pages{justify-content:flex-end;font-size:15px}.quiz-tv .quiz-field.paged-field{grid-template-rows:auto auto}.quiz-tv .quiz-field-heading{padding-bottom:3px}.quiz-tv h1{font-size:28px}.quiz-tv .quiz-overline{font-size:13px}.quiz-tv .quiz-progress{width:150px;font-size:13px}
 .quiz-tv .quiz-row{display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr);align-items:stretch;gap:12px;min-height:0}
 .quiz-tv .quiz-row>strong{align-self:center;font-size:19px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .quiz-tv .quiz-cells{gap:8px;min-height:0}.quiz-tv .quiz-cell{font-size:25px;min-height:0;height:100%;opacity:1}.quiz-tv .quiz-cell.used{opacity:.5}

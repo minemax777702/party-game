@@ -327,3 +327,5 @@ body:not(.tv-mode) .screen-body.lobby-body{overflow:hidden;padding-bottom:0}
 .launch-variant-card.is-active .launch-variant-name{color:var(--accent)}
 .launch-variant-description{font-size:13px;color:var(--muted);line-height:1.4}
 .launch-variant>.ui-button{width:100%}
+
+.modal-card--tall{height:680px;max-height:100%}.modal-card--tall .modal-body-contained{flex:1 1 0;min-height:0;overflow:hidden}.modal-card--tall .modal-header h2{font-size:17px;line-height:1.3}

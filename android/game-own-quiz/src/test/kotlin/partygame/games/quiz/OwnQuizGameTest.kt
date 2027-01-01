@@ -174,6 +174,36 @@ class OwnQuizGameTest {
         assertEquals("reveal",f.step)
     }
 
+    @Test fun largeBoardPagesPreserveAllQuestionsAndDoNotResetTimer() {
+        val cells = (0 until 8).flatMap { theme ->
+            (0 until 7).map { question ->
+                QuizCell(theme, (question+1)*100, QuizQuestion("Вопрос $theme-$question", listOf("Да")))
+            }
+        }
+        val pack = QuizPack("test", "Large", listOf(QuizRound((0 until 8).map { "Тема $it" }, cells)), emptyList(), 0)
+        val f = Fixture(QuizSettings(rounds=1,categories=8,questions=7,final=false,pack=pack))
+        assertEquals(4, f.party["boardPages"])
+        assertEquals(56, f.party["totalCount"])
+        val indexes = mutableSetOf<Int>()
+        f.time += 1000
+        val remaining = f.fields["remaining"]
+        for (page in 0 until 4) {
+            f.send(f.chooser,"quizPage","value" to page)
+            assertEquals(page,f.party["boardPage"])
+            assertEquals(remaining,f.fields["remaining"])
+            val visible = (f.party["cells"] as List<*>).map { it as Map<*,*> }
+            assertTrue(visible.size<=30)
+            assertTrue(visible.groupBy { it["theme"] }.size<=6)
+            assertTrue(visible.groupBy { it["theme"] }.values.all { it.size<=5 })
+            visible.forEach { assertTrue(indexes.add(it["index"] as Int)) }
+        }
+        assertEquals(cells.indices.toSet(),indexes)
+        assertThrows(IllegalArgumentException::class.java) { f.choose(0) }
+        f.choose(55)
+        assertEquals("reading",f.step)
+        assertEquals(1,f.party["usedCount"])
+    }
+
     @Test fun checkpointRestoresAnswerOwnershipAndDeadline() {
         val f = Fixture()
         f.choose()

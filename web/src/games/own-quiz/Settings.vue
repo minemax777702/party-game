@@ -8,6 +8,9 @@ const props = defineProps({ state: Object, disabled: Boolean, importPackage: Fun
 const emit = defineEmits(['save'])
 const settings = reactive({ ...quizDefaults, ...props.state.quizSettings })
 const pack = computed(() => props.state.quizSettings?.package)
+const library = computed(() => props.state.quizSettings?.library || [])
+const deleteId = ref(null)
+const libraryOpen = ref(false)
 const importing = ref(false)
 const message = ref('')
 const failed = ref(false)
@@ -56,6 +59,22 @@ async function upload(event) {
   } finally { importing.value = false }
 }
 
+async function choosePack(id) {
+  if (!props.gameRequest || busy.value) return
+  const result = await props.gameRequest('quizChoosePack', {packageId:id})
+  failed.value = !result?.ok
+  message.value = result?.ok ? 'Пакет выбран.' : result?.error || 'Не удалось выбрать пакет.'
+  if (result?.ok) deleteId.value = null
+}
+
+async function deletePack(id) {
+  if (!props.gameRequest || busy.value) return
+  const result = await props.gameRequest('quizDeletePack', {packageId:id})
+  failed.value = !result?.ok
+  message.value = result?.ok ? 'Пакет удалён.' : result?.error || 'Не удалось удалить пакет.'
+  deleteId.value = null
+}
+
 async function builtin() {
   if (!props.gameRequest || busy.value) return
   const result = await props.gameRequest('quizBuiltin')
@@ -81,7 +100,7 @@ function save() {
           <div class="package-text">
             <span class="section-caption">Пакет вопросов</span>
             <strong>{{ pack ? pack.name : 'Встроенные вопросы' }}</strong>
-            <span v-if="pack">{{pack.rounds}} раундов · {{pack.questions}} вопросов</span>
+            <span v-if="pack">{{pack.rounds}} раундов · {{pack.themes}} тем · {{pack.questions}} вопросов</span>
             <span v-else>Играйте сразу или загрузите свой набор.</span>
           </div>
         </div>
@@ -90,6 +109,28 @@ function save() {
           {{importing?'Загрузка пакета…':'Выбрать файл .siq'}}
         </UiButton>
         <UiButton v-if="pack" type="button" :disabled="busy" @click="builtin">Вернуться к встроенным</UiButton>
+        <button type="button" class="library-toggle" :aria-expanded="libraryOpen" @click="libraryOpen=!libraryOpen;deleteId=null">
+          <span>Мои пакеты <small>{{library.length}}</small></span><Icon :name="libraryOpen?'close':'arrow'" size="17"/>
+        </button>
+        <div v-if="libraryOpen" class="library-list">
+          <p v-if="!library.length" class="package-note">Загруженные пакеты сохраняются здесь даже после закрытия комнаты.</p>
+          <article v-for="item in library" :key="item.id" class="library-item" :class="{selected:pack?.id===item.id}">
+            <div class="library-info">
+              <strong>{{item.name}}</strong>
+              <small>{{item.rounds}} раундов · {{item.themes}} тем · {{item.questions}} вопросов</small>
+              <small v-if="item.skipped">Пропущено: {{item.skipped}}</small>
+              <small v-if="pack?.id===item.id" class="library-active">Выбран</small>
+            </div>
+            <div v-if="deleteId===item.id" class="library-actions">
+              <UiButton type="button" :disabled="busy" @click="deleteId=null">Отмена</UiButton>
+              <UiButton type="button" variant="danger" :disabled="busy" @click="deletePack(item.id)">Удалить</UiButton>
+            </div>
+            <div v-else class="library-actions">
+              <UiButton type="button" :disabled="busy||pack?.id===item.id" @click="choosePack(item.id)">Выбрать</UiButton>
+              <UiButton type="button" :disabled="busy" @click="deleteId=item.id">Удалить</UiButton>
+            </div>
+          </article>
+        </div>
         <small v-if="pack?.skipped" class="package-note">Пропущено несовместимых вопросов: {{pack.skipped}}</small>
         <small v-if="message" :class="['package-message',{failed}]" :role="failed?'alert':'status'">{{message}}</small>
         <small v-else class="package-note">SIQ · до 512 МБ</small>
@@ -97,8 +138,13 @@ function save() {
 
       <section class="settings-section">
         <h3>Игровое поле</h3>
-        <p v-if="pack" class="package-note">Количество тем и вопросов определяется пакетом.</p>
-        <fieldset v-for="group in groups" :key="group.key" :disabled="busy||(Boolean(pack)&&group.key!=='answerSeconds')">
+        <p v-if="pack" class="package-note">Структура выбранного пакета сохраняется. Большие поля делятся на страницы.</p>
+        <div v-if="pack" class="pack-stats">
+          <div><strong>{{pack.rounds}}</strong><small>Раунды</small></div>
+          <div><strong>{{pack.themes}}</strong><small>Темы</small></div>
+          <div><strong>{{pack.questions}}</strong><small>Вопросы</small></div>
+        </div>
+        <fieldset v-for="group in groups.filter(group=>!pack||group.key==='answerSeconds')" :key="group.key" :disabled="busy">
           <legend>{{group.label}}</legend>
           <div class="quiz-options">
             <label v-for="option in group.options" :key="option" :class="{active:settings[group.key]===option}">
@@ -162,5 +208,21 @@ fieldset:disabled{opacity:.55}
 .quiz-switch:disabled{opacity:.45}
 .quiz-settings-save{flex:none;padding:10px 16px 14px;border-top:1px solid var(--stroke);background:#1a1e29}
 .quiz-settings-save>*{width:100%}
+.library-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 10px;border:1px solid var(--stroke);border-radius:10px;background:#1a2229;color:#edf0f5;font-weight:650;text-align:left}
+.library-toggle small{display:inline-block;margin-left:4px;padding:2px 6px;border-radius:6px;background:#ffffff10;color:var(--muted)}
+.library-list{display:grid;gap:8px;min-width:0}
+.library-item{display:grid;gap:8px;min-width:0;padding:10px;border:1px solid var(--stroke);border-radius:12px;background:#181e27}
+.library-item.selected{border-color:#637b50}
+.library-info{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.library-info strong{font-size:14px;line-height:1.35}
+.library-info small{color:var(--muted);font-size:11px;line-height:1.4}
+.library-info .library-active{color:var(--accent)}
+.library-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.library-actions :deep(.ui-button){min-width:0;padding:8px;min-height:42px;font-size:12px}
+.pack-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pack-stats>div{display:grid;gap:4px;text-align:center;padding:10px 4px;min-width:0;border:1px solid var(--stroke);border-radius:10px;background:var(--panel)}
+.pack-stats strong{font-size:19px;color:var(--accent);font-variant-numeric:tabular-nums}
+.pack-stats small{font-size:11px;color:var(--muted)}
+.quiz-settings-content{scrollbar-gutter:stable;flex-basis:0}
 @media(max-height:420px){.quiz-settings-content{padding:10px 12px;gap:14px}.quiz-settings-save{padding:6px 12px}}
 </style>
