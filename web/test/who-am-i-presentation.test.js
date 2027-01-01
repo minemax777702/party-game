@@ -22,3 +22,13 @@ test('redundant positive answer and incorrect guess feedback are hidden',()=>{
   assert.deepEqual(feedback('Нет'),{text:'Ответ: нет',kind:'neutral'})
   assert.equal(feedback(''),null)
 })
+
+test('turn transfer feedback is hidden when only the current player remains',()=>{
+  const party={order:['first','second','third'],places:['first','second'],current:'third'}
+  for(const last of ['Нет ответов — ход передан','Ход передан','Ход пропущен']){
+    assert.equal(feedback(last,party),null)
+    assert.equal(feedback(last),null)
+    assert.equal(feedback(last,{...party,places:['first']}).kind,'neutral')
+  }
+  assert.deepEqual(feedback('Время хода истекло',party),{text:'Время вышло!',kind:'neutral'})
+})

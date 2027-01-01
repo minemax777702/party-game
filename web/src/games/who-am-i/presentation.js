@@ -11,7 +11,9 @@ export function playerStatus(party, player) {
   if(['vote','guess'].includes(party.step))return (party.votes||[]).includes(player.id)?{label:'Ответил',kind:'ready'}:{label:'Готовит ответ',kind:'waiting'}
   return {label:'В игре',kind:'waiting'}
 }
-export function feedback(last) {
+export function feedback(last, party) {
+  const solved=new Set(party?.places||[])
+  const hasNextPlayer=(party?.order||[]).some(id=>id!==party?.current&&!solved.has(id))
   switch(last){
     case 'Да':
     case 'Неверная догадка': return null
@@ -19,8 +21,8 @@ export function feedback(last) {
     case 'Не знаю / нет большинства': return {text:'Нет однозначного ответа',kind:'neutral'}
     case 'Догадка не подтверждена': return {text:'Догадку не подтвердили',kind:'neutral'}
     case 'Время хода истекло': return {text:'Время вышло!',kind:'neutral'}
-    case 'Нет ответов — ход передан': return {text:'Переходим к следующему игроку',kind:'neutral'}
-    case 'Ход передан': case 'Ход пропущен': return {text:'Следующий игрок!',kind:'neutral'}
+    case 'Нет ответов — ход передан': return hasNextPlayer?{text:'Переходим к следующему игроку',kind:'neutral'}:null
+    case 'Ход передан': case 'Ход пропущен': return hasNextPlayer?{text:'Следующий игрок!',kind:'neutral'}:null
     default:return last?{text:last,kind:'positive'}:null
   }
 }

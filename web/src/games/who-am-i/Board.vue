@@ -34,7 +34,7 @@ const assigned=computed(()=>party.value.assigned?.includes(props.me?.id))
 const voting=computed(()=>['vote','guess'].includes(step.value))
 const voters=computed(()=>players.value.filter(player=>player.id!==party.value.current))
 const myPlace=computed(()=>roundPlace(party.value,props.me?.id))
-const status=computed(()=>feedback(party.value.last))
+const status=computed(()=>feedback(party.value.last,party.value))
 const canVote=computed(()=>eligible.value&&!mine.value&&voting.value&&!voted.value)
 const privateCharacters=computed(()=>players.value.filter(player=>player.id!==props.me?.id&&privateData.value?.characters?.[player.id]))
 const heading=computed(()=>{
