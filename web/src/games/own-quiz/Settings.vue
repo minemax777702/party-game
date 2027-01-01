@@ -136,7 +136,7 @@ function save() {
         <small v-else class="package-note">SIQ · до 512 МБ</small>
       </section>
 
-      <section class="settings-section">
+      <section class="quiz-settings-section">
         <h3>Игровое поле</h3>
         <p v-if="pack" class="package-note">Структура выбранного пакета сохраняется. Большие поля делятся на страницы.</p>
         <div v-if="pack" class="pack-stats">
@@ -155,7 +155,7 @@ function save() {
         </fieldset>
       </section>
 
-      <section class="settings-section rules">
+      <section class="quiz-settings-section rules">
         <h3>Правила игры</h3>
         <label v-for="option in switches" :key="option.key" class="quiz-option">
           <span class="option-text"><strong>{{option.title}}</strong><small>{{option.description}}</small></span>
@@ -173,7 +173,7 @@ function save() {
 .quiz-settings{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
 .quiz-settings-content{display:flex;flex-direction:column;flex:1 1 auto;gap:18px;padding:16px;overflow-y:auto;overflow-x:hidden;min-height:0;overscroll-behavior:contain}
 .quiz-settings-content>*{flex:none}
-.quiz-package{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid #536445;border-radius:16px;background:linear-gradient(125deg,#2c3529,#20262c 72%)}
+.quiz-package{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--stroke);border-radius:16px;background:var(--panel)}
 .package-heading{display:flex;align-items:center;gap:12px;min-width:0}
 .package-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:12px;background:#c5f47717;color:var(--accent)}
 .package-text{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
@@ -183,8 +183,8 @@ function save() {
 .file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .package-import{border-color:#637b50;background:#c5f47714;color:var(--accent)}
 .package-message{color:var(--accent);font-size:13px;overflow-wrap:anywhere}.package-message.failed{color:#ffb1ab}
-.settings-section{display:flex;flex-direction:column;gap:12px;padding:0;border:0}
-.settings-section h3{margin:0;font-size:17px;font-weight:750}
+.quiz-settings-section{display:flex;flex-direction:column;gap:12px;padding:0;border:0;background:transparent;min-width:0}
+.quiz-settings-section h3{margin:0;font-size:17px;font-weight:750;color:#f4f5f7;line-height:1.35}
 fieldset{border:0;margin:0;padding:0;min-width:0}
 legend{font-size:13px;font-weight:650;color:var(--muted);margin-bottom:7px}
 .quiz-options{display:flex;gap:5px}
@@ -193,7 +193,7 @@ legend{font-size:13px;font-weight:650;color:var(--muted);margin-bottom:7px}
 .quiz-options label.active{border-color:var(--accent);color:var(--accent);background:#c5f47712}
 .quiz-options label:focus-within{outline:2px solid var(--accent)}
 fieldset:disabled{opacity:.55}
-.rules{gap:0}
+.rules{gap:0;padding-top:16px;border-top:1px solid var(--stroke)}
 .rules h3{margin-bottom:5px}
 .quiz-option{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--stroke);min-width:0}
 .quiz-option:last-child{border-bottom:0}
@@ -223,6 +223,6 @@ fieldset:disabled{opacity:.55}
 .pack-stats>div{display:grid;gap:4px;text-align:center;padding:10px 4px;min-width:0;border:1px solid var(--stroke);border-radius:10px;background:var(--panel)}
 .pack-stats strong{font-size:19px;color:var(--accent);font-variant-numeric:tabular-nums}
 .pack-stats small{font-size:11px;color:var(--muted)}
-.quiz-settings-content{scrollbar-gutter:stable;flex-basis:0}
+.quiz-settings-content{flex-basis:0;background:var(--panel);scrollbar-width:thin}
 @media(max-height:420px){.quiz-settings-content{padding:10px 12px;gap:14px}.quiz-settings-save{padding:6px 12px}}
 </style>
