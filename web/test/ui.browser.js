@@ -59,8 +59,23 @@ try {
     }
     await page.getByText(/нет доступных игр/i).first().waitFor()
     if(role==='host'){
+      const closeRoom=page.getByRole('button',{name:'Закрыть комнату'})
+      const closeBounds=await closeRoom.boundingBox()
+      assert.ok(closeBounds.width>=48 && closeBounds.height>=48)
+      await page.evaluate(()=>{
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.copiedRoomValue=value}}})
+      })
+      await page.getByRole('button',{name:'Копировать код'}).click()
+      await page.getByText('Код скопирован').waitFor()
+      assert.equal(await page.evaluate(()=>window.copiedRoomValue),'4827')
+      await page.getByRole('button',{name:'Копировать адрес'}).click()
+      await page.getByText('Адрес скопирован').waitFor()
+      assert.equal(await page.evaluate(()=>window.copiedRoomValue),origin+'/tv')
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
       await page.getByRole('button',{name:'История'}).click()
       await page.getByText('Запись истории').waitFor()
+      const modalBounds=await page.getByRole('dialog').boundingBox()
+      assert.ok(modalBounds.y>=0 && modalBounds.y+modalBounds.height<=height+1)
       assert.equal(await page.evaluate(()=>localStorage.getItem('party-session:host')),null)
     }
     assert.equal(await page.getByRole('button',{name:'Начать игру'}).count(),0)

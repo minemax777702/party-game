@@ -58,7 +58,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
     <div class="avatar-picker"><span class="field-caption">Аватар</span><div class="avatar-grid"><button v-for="index in 8" :key="index" type="button" class="avatar-choice" :class="{selected:avatar===index-1}" :aria-label="'Аватар '+index" :aria-pressed="avatar===index-1" @click="avatar=index-1"><Avatar :value="index-1"/></button></div></div>
     <label class="field">Код комнаты<input v-model="code" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="0000" required class="code-input"></label>
     <p v-if="!gameOpen" class="form-warning">Подключение временно закрыто</p>
-    <UiButton variant="primary" icon="arrow" type="submit" :disabled="!ready||!gameOpen||!name.trim()||!/^[0-9]{4}$/.test(code)">Подключиться</UiButton>
+    <UiButton variant="primary" icon="arrow" type="submit" :disabled="!ready||!gameOpen||!name.trim()||!/^[0-9]{4}$/.test(code)">{{pending ? "Подключение…" : "Подключиться"}}</UiButton>
   </form>
   <UiStatus v-else-if="!me" panel variant="error" icon="info" title="Комната недоступна" message="Откройте комнату заново в приложении."/>
   <template v-else>
@@ -74,7 +74,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
         </div>
-        <div v-if="selectedGame" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else message="Пока нет доступных игр"/>
+        <div v-if="selectedGame" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else message="Пока нет доступных игр"/>
       </template>
       <div v-else class="action-footer"><p class="muted text-center">{{selectedGame ? "Ожидаем начала игры" : "Пока нет доступных игр"}}</p><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
@@ -82,14 +82,14 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
       <component :is="gameBoard(state.mode)" v-if="selectedUi.resultsBoard" :state="state" :me="me" interactive disabled/>
       <Podium :players="state.players" unit="очков"/>
       <section class="panel roster-panel"><h2>Итоговый счёт</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
-      <div v-if="me.host" class="action-footer"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
+      <div v-if="me.host" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready" @click="send('reset')">Новая игра</UiButton></div>
     </template>
     <template v-else>
       <component :is="gameBoard(state.mode)" v-if="state.phase!=='COUNTDOWN'" :state="state" :me="me" interactive :disabled="!ready" @command="send"/>
       <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>
       <component :is="gamePersonalResult(state.mode)" v-if="state.phase==='REVEAL'&&me.participating&&gamePersonalResult(state.mode)" :player="me" :place="place"/>
       <template v-if="me.host">
-        <div class="game-controls">
+        <div class="game-controls host-action-bar">
           <UiButton v-if="canManageRound" :icon="state.paused?'play':'pause'" :disabled="!ready" @click="send(state.paused?'resume':'pause')">{{state.paused?'Продолжить':'Пауза'}}</UiButton>
           <UiButton v-if="state.phase==='QUESTION'&&canSkipRound" icon="skip" :disabled="!ready" @click="send('skip')">Пропустить</UiButton>
           <UiButton v-else-if="state.phase==='REVEAL'" variant="primary" icon="arrow" :disabled="!ready||state.paused" @click="send('next')">{{state.round===state.total?'Итоги':'Далее'}}</UiButton>

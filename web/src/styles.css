@@ -251,3 +251,31 @@ button:focus,input:focus,select:focus{outline:2px solid var(--accent);outline-of
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important}}
 .status-error{color:var(--danger)}
 .status-error .ui-button{margin-top:12px}
+
+/* Mobile interaction and safe viewport handling; the television stage is unchanged. */
+body:not(.tv-mode) .ui-button--icon{width:48px;height:48px;min-height:48px}
+body:not(.tv-mode) .player .ui-button--icon{width:48px;height:48px;min-height:48px}
+body:not(.tv-mode) .game-controls>.ui-button--icon{width:48px}
+body:not(.tv-mode) .avatar-choice{min-height:48px}
+body:not(.tv-mode) .toast .ui-button{width:48px;height:48px;min-height:48px}
+body:not(.tv-mode) .shell{padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.host-shell .host-action-bar{position:sticky;bottom:0;z-index:10;background:var(--bg);border-top:1px solid var(--stroke);padding:10px 0 max(10px,env(safe-area-inset-bottom));box-shadow:0 -8px 18px #11131b}
+.modal-card{max-height:calc(100dvh - 32px)}
+.modal-header{flex:none}
+.modal-body{overscroll-behavior:contain}
+.modal-backdrop{padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.room-copy-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.room-copy-actions .ui-button{padding:8px;font-size:12px}
+.room-copy-feedback{display:block;color:var(--muted);font-size:12px;margin-top:8px;overflow-wrap:anywhere}
+.connection.pending{color:var(--pending)}
+.connection.pending i{background:var(--pending)}
+@media(max-width:350px){
+  .host-shell .brand-mark{width:32px;height:32px}
+  .host-shell .brand strong{font-size:18px}
+  .host-shell .connection{min-width:0;font-size:11px}
+  .host-shell .app-header{gap:6px}
+  .room-copy-actions{grid-template-columns:1fr}
+  .host-shell .game-controls{flex-wrap:wrap}
+  .host-shell .game-controls>.ui-button:not(.ui-button--icon){flex:1 1 90px}
+}
+@media(max-height:420px){body:not(.tv-mode) .host-action-bar{position:static}}

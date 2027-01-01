@@ -67,7 +67,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown'
         <div class="header-actions">
           <UiButton v-if="role==='tv'" variant="icon" :icon="fullscreenActive?'exitFullscreen':'fullscreen'" label="Полноэкранный режим" @click="fullscreen"/>
           <UiButton v-if="role==='host'" variant="icon" icon="logout" label="Закрыть комнату" @click="closeRoom"/>
-          <span class="connection" role="status" :class="{connected:online}" :title="online?'Подключено':'Восстанавливаем соединение'"><i></i><span>{{online?'В сети':'Нет связи'}}</span></span>
+          <span class="connection" role="status" :class="{connected:online,pending:online&&pending}" :title="online?(pending?'Выполняется запрос':'Подключено'):(state?'Восстанавливаем соединение':'Подключение к комнате')"><i></i><span>{{online?(pending?'Запрос…':'В сети'):(state?'Нет связи':'Соединение…')}}</span></span>
         </div>
       </header>
       <div class="screen-body">
