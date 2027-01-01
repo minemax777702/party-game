@@ -51,7 +51,8 @@ internal data class WhoAmIState(
     var turnRemaining: Long = 0,
     var last: String = "",
     var extras: WhoExtras? = null,
-    var turnCounts: MutableMap<String, Int>? = null
+    var turnCounts: MutableMap<String, Int>? = null,
+    var usedDefenses: MutableMap<String, Set<String>>? = null
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
@@ -81,7 +82,8 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         order = state.order.toList(), cards = LinkedHashMap(state.cards), usedCards = LinkedHashSet(state.usedCards),
         assigned = LinkedHashSet(state.assigned), places = ArrayList(state.places), votes = LinkedHashMap(state.votes),
         totalQuestions = LinkedHashMap(state.totalQuestions), extras = state.extras?.deepCopy(),
-        turnCounts = state.turnCounts?.let { LinkedHashMap(it) }
+        turnCounts = state.turnCounts?.let { LinkedHashMap(it) },
+        usedDefenses = state.usedDefenses?.let { LinkedHashMap(it) }
     )
     override fun restoreState(state: Serializable) = copyState(state as WhoAmIState)
     override fun lobbyFields(settings: WhoAmISettings) = mapOf("whoSettings" to mapOf(
@@ -106,6 +108,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         s.votes.clear()
         s.totalQuestions = LinkedHashMap(order.associateWith { 0 })
         s.turnCounts = LinkedHashMap(order.associateWith { 0 })
+        s.usedDefenses = linkedMapOf()
         s.current = 0
         s.questionsAsked = 0
         s.last = ""
@@ -139,38 +142,58 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         }
     }
 
+    private fun startDuel(context: PartyMatchContext<WhoAmIState, WhoAmISettings>, defense: String) {
+        val state = context.state
+        val duel = checkNotNull(extra(state).duel)
+        check(duel.defense.isEmpty())
+        duel.defense = defense
+        state.revision++
+        context.transition(MatchPhase.PLAYING, WhoDuelTasks.seconds * 1000L)
+    }
+
     private fun finishDuel(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
         val s = context.state
         val e = extra(s)
         val duel = checkNotNull(e.duel)
         val a = duel.attacker
         val b = duel.defender
-        val aProgress = duel.progress.getValue(a)
-        val bProgress = duel.progress.getValue(b)
         val winner = when {
-            aProgress == 0 && bProgress > 0 -> b
-            bProgress == 0 && aProgress > 0 -> a
             duel.scores.getValue(a) > duel.scores.getValue(b) -> a
             duel.scores.getValue(b) > duel.scores.getValue(a) -> b
             else -> null
         }
+        val target = when {
+            winner == a && duel.defense != "shield" -> b
+            winner == b && duel.defense == "reflect" -> a
+            else -> null
+        }
+        val effect = when {
+            winner == null -> "tie"
+            winner == a && duel.defense == "shield" -> "blocked"
+            winner == b && duel.defense == "reflect" -> "reflected"
+            winner == a -> "hit"
+            else -> "repelled"
+        }
         var changed: String? = null
-        if (winner != null) {
-            val loser = if (winner == a) b else a
-            if (duel.ability == "replace") {
-                replaceCard(context, loser)
-                changed = loser
-            } else {
-                e.transfer(loser, winner, 20)
-            }
-            e.credit(winner, 10)
-            if (duel.defense == "reflect") {
-                if (winner == b) e.transfer(a, b, 20)
-                else e.credit(b, -10)
+        var stolen = 0
+        if (target != null) {
+            val recipient = if (target == a) b else a
+            if (duel.ability == "replace" && replacementPool(context).isNotEmpty()) {
+                replaceCard(context, target)
+                changed = target
+            } else if (duel.ability == "steal") {
+                val before = e.coins[target] ?: 0
+                e.transfer(target, recipient, 20)
+                stolen = before - (e.coins[target] ?: 0)
             }
         }
-        e.outcome = mapOf("attacker" to a, "defender" to b, "winner" to (winner ?: ""),
-            "ability" to duel.ability, "changed" to (changed ?: ""))
+        if (winner != null && effect != "blocked") e.credit(winner, 10)
+        e.outcome = mapOf(
+            "attacker" to a, "defender" to b, "winner" to (winner ?: ""),
+            "ability" to duel.ability, "changed" to (changed ?: ""),
+            "defense" to duel.defense, "effect" to effect,
+            "target" to (target ?: ""), "stolen" to stolen.toString()
+        )
         e.protection[b] = 2
         e.duel = null
         s.step = "ask"
@@ -349,33 +372,40 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
                 e.duel = WhoDuel(request.player, player, command.ability, kind, tasks, remaining)
                 s.step = "duel"
                 s.revision++
-                context.transition(MatchPhase.PLAYING, WhoDuelTasks.seconds * 1000L)
+                context.transition(MatchPhase.PLAYING, 10_000)
             }
             is Defend -> {
                 val e = extra(s)
                 val duel = checkNotNull(e.duel)
                 check(s.step == "duel" && command.revision == s.revision && request.player == duel.defender)
-                check(duel.defense.isEmpty() && duel.progress.getValue(request.player) == 0 && !duel.retryUsed)
-                val cost = when (command.ability) { "shield" -> 20; "reflect" -> 30; else -> error("Неизвестная защита") }
-                e.spend(request.player, cost)
-                duel.defense = command.ability
+                check(duel.defense.isEmpty() && context.clock() < context.deadline) { "Выбор защиты завершён" }
+                val cost = when (command.ability) {
+                    "none" -> 0
+                    "shield" -> 35
+                    "reflect" -> 30
+                    else -> error("Неизвестная защита")
+                }
+                if (cost > 0) {
+                    val used = s.usedDefenses ?: linkedMapOf<String, Set<String>>().also { s.usedDefenses = it }
+                    val abilities = used[request.player].orEmpty()
+                    check(command.ability !in abilities) { "Защита уже использована в этом раунде" }
+                    e.spend(request.player, cost)
+                    used[request.player] = abilities + command.ability
+                }
+                startDuel(context, command.ability)
             }
             is DuelAnswer -> {
                 val e = extra(s)
                 val duel = checkNotNull(e.duel)
                 check(s.step == "duel" && command.revision == s.revision && request.player in duel.progress)
+                check(duel.defense.isNotEmpty() && context.clock() < context.deadline) { "Дуэль недоступна" }
                 val index = duel.progress.getValue(request.player)
                 check(command.index == index && index in duel.tasks.indices && command.choice in 0..3)
-                val correct = command.choice == duel.tasks[index].answer
-                if (!correct && request.player == duel.defender && duel.defense == "shield" && !duel.retryUsed) {
-                    duel.retryUsed = true
-                    // A retry is a new revision, preventing replay of the failed answer.
-                    s.revision++
-                } else {
-                    if (correct) duel.scores[request.player] = duel.scores.getValue(request.player) + 1
-                    duel.progress[request.player] = index + 1
-                    if (duel.progress.values.all { it == duel.tasks.size }) finishDuel(context)
+                if (command.choice == duel.tasks[index].answer) {
+                    duel.scores[request.player] = duel.scores.getValue(request.player) + 1
                 }
+                duel.progress[request.player] = index + 1
+                if (duel.progress.values.all { it == duel.tasks.size }) finishDuel(context)
             }
             is Pass -> {
                 check(command.revision == s.revision && s.step == "ask" && request.player == current(s))
@@ -396,7 +426,10 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
     override fun tick(context: PartyMatchContext<WhoAmIState, WhoAmISettings>): Boolean {
         when (context.state.step) {
             "assign" -> startPlaying(context)
-            "duel" -> finishDuel(context)
+            "duel" -> {
+                if (checkNotNull(extra(context.state).duel).defense.isEmpty()) startDuel(context, "none")
+                else finishDuel(context)
+            }
             "ask" -> {
                 if (context.settings.turnSeconds == 0) return false
                 context.state.last = "Время хода истекло"
@@ -425,7 +458,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             "last" to s.last, "rounds" to context.settings.rounds,
             "turnCounts" to turns(s).toMap(),
             "roundScores" to s.places.associateWith { scoreForTurns(turns(s)[it] ?: 1) },
-            "duration" to when (s.step) { "assign" -> 60; "vote", "guess" -> 20; "duel" -> WhoDuelTasks.seconds; else -> context.settings.turnSeconds }
+            "duration" to when (s.step) { "assign" -> 60; "vote", "guess" -> 20; "duel" -> if (extra(s).duel?.defense.isNullOrEmpty()) 10 else WhoDuelTasks.seconds; else -> context.settings.turnSeconds }
         )
         val e = extra(s)
         data["privateVersion"] = e.privateVersion
@@ -438,7 +471,10 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             data["attacks"] = e.attacks.toMap()
             data["attackAvailable"] = !done && s.step == "ask" && !e.attackedThisTurn && current(s) !in e.protection
             data["attackReplaceAvailable"] = replacementPool(context).isNotEmpty()
-            data["duel"] = e.duel?.publicFields()
+            data["usedDefenses"] = s.usedDefenses.orEmpty().mapValues { it.value.toList() }
+            data["duel"] = e.duel?.publicFields()?.let { fields ->
+                if (e.duel?.defense.isNullOrEmpty()) fields - "tasks" else fields
+            }
             data["duelOutcome"] = e.outcome
         }
         if (done) data["characters"] = s.cards.toMap()

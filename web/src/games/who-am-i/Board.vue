@@ -47,9 +47,18 @@ const changed=computed(()=>props.interactive&&party.value.changedCards?.includes
 const outcome=computed(()=>party.value.duelOutcome)
 const duelMessage=computed(()=>{
   const result=outcome.value
-  if(!result||!props.interactive||![result.attacker,result.defender].includes(props.me?.id))return ''
-  if(!result.winner)return 'Ничья. Атака отменена.'
-  return result.winner===props.me?.id?'Ты победил в дуэли!':'Ты проиграл дуэль.'
+  if(!result)return ''
+  if(props.interactive&&![result.attacker,result.defender].includes(props.me?.id))return ''
+  const target=playerMap.value[result.target]?.name||'Игрок'
+  const detail=result.changed?target+' получает нового персонажа.':result.ability==='steal'?target+' теряет '+(result.stolen||'0')+' монет.':''
+  switch(result.effect){
+    case 'blocked':return 'Щит сработал! Атака заблокирована.'
+    case 'reflected':return 'Отражение сработало! '+detail
+    case 'hit':return 'Атака сработала! '+detail
+    case 'repelled':return 'Защитник победил. Атака отменена.'
+    case 'tie':return 'Ничья. Атака отменена.'
+    default:return 'Дуэль завершена.'
+  }
 })
 const canVote=computed(()=>eligible.value&&!mine.value&&voting.value&&!voted.value)
 const privateCharacters=computed(()=>players.value.filter(player=>player.id!==props.me?.id&&privateData.value?.characters?.[player.id]))

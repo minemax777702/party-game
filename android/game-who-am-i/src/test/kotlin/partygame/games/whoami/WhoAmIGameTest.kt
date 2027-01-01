@@ -181,15 +181,77 @@ class WhoAmIGameTest {
         assertEquals(5, coins(first))
         assertEquals("duel", f.party["step"])
         assertThrows(IllegalStateException::class.java) { f.command(first, "whoAttack", "ability" to "replace") }
-        f.command(other, "whoDuelAnswer", "index" to 0, "choice" to 0)
+        assertThrows(IllegalStateException::class.java) { f.command(other, "whoDuelAnswer", "index" to 0, "choice" to 0) }
+        f.time += 10_001
+        assertTrue(f.game.tick())
+        answerDuel(f, other, true)
         f.time += 60_001
         assertTrue(f.game.tick())
         assertEquals("ask", f.party["step"])
         assertEquals(other, f.current)
-        assertNotEquals(oldCard, f.secrets(other)[first])
-        assertTrue((f.party["changedCards"] as List<*>).contains(first))
+        assertEquals(oldCard, f.secrets(other)[first])
+        assertFalse((f.party["changedCards"] as List<*>).contains(first))
         assertFalse(f.secrets(first).containsKey(first))
         assertEquals(40, coins(other))
+    }
+
+    private fun answerDuel(f: Fixture, player: String, correct: Boolean) {
+        val duel = f.party.getValue("duel") as Map<*, *>
+        val task = (duel["tasks"] as Map<*, *>)[player] as Map<*, *>
+        val options = (task["options"] as List<*>).map { it.toString() }
+        val answer = when (duel["kind"]) {
+            "math" -> {
+                val numbers = Regex("\\d+").findAll(task["prompt"].toString()).map { it.value.toInt() }.toList()
+                options.indexOf(numbers.sum().toString())
+            }
+            "odd" -> options.indexOfFirst { value -> options.count { it == value } == 1 }
+            else -> options.indices.maxByOrNull { options[it].toInt() }!!
+        }
+        assertTrue(answer in options.indices)
+        val index = (duel["progress"] as Map<*, *>)[player]
+        f.command(player, "whoDuelAnswer", "index" to index, "choice" to if (correct) answer else (answer + 1) % options.size)
+    }
+
+    @Test fun defensiveAbilitiesResolveTheActualAttack() {
+        for (ability in listOf("replace", "steal")) {
+            for (defense in listOf("none", "shield", "reflect")) {
+                for (winner in listOf("attacker", "defender", "tie")) {
+                    val f = Fixture(2, WhoAmISettings(variant = "chaos"))
+                    val attacker = f.current
+                    repeat(4) { f.vote("yes") }
+                    f.vote("no")
+                    val defender = f.current
+                    repeat(2) { f.vote("yes") }
+                    val attackerCard = f.secrets(defender).getValue(attacker)
+                    val defenderCard = f.secrets(attacker).getValue(defender)
+                    f.command(attacker, "whoAttack", "ability" to ability)
+                    assertFalse((f.party["duel"] as Map<*, *>).containsKey("tasks"))
+                    assertThrows(IllegalStateException::class.java) { f.command(attacker, "whoDefend", "ability" to defense) }
+                    f.command(defender, "whoDefend", "ability" to defense)
+                    assertThrows(IllegalStateException::class.java) { f.command(defender, "whoDefend", "ability" to defense) }
+                    repeat(6) {
+                        answerDuel(f, attacker, winner != "defender")
+                        answerDuel(f, defender, winner != "attacker")
+                    }
+                    val result = f.party["duelOutcome"] as Map<*, *>
+                    val effect = when {
+                        winner == "tie" -> "tie"
+                        winner == "attacker" && defense == "shield" -> "blocked"
+                        winner == "defender" && defense == "reflect" -> "reflected"
+                        winner == "attacker" -> "hit"
+                        else -> "repelled"
+                    }
+                    assertEquals(effect, result["effect"])
+                    assertEquals(effect == "reflected" && ability == "replace", attackerCard != f.secrets(defender)[attacker])
+                    assertEquals(effect == "hit" && ability == "replace", defenderCard != f.secrets(attacker)[defender])
+                    val stolen = if (ability == "steal" && effect in setOf("hit", "reflected")) 20 else 0
+                    // A defender who bought reflection has exactly 20 coins left; the attacker has 25.
+                    assertEquals(stolen.toString(), result["stolen"])
+                    assertEquals("ask", f.party["step"])
+                    assertEquals(defender, f.current)
+                }
+            }
+        }
     }
 
     @Test fun unknownCardReplacementRequiresMajorityAndDoesNotRevealOwnCard() {
