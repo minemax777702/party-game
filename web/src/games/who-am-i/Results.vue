@@ -3,14 +3,15 @@ import { computed } from 'vue'
 import { rank } from '../../state.js'
 import Avatar from '../../components/Avatar.vue'
 import Icon from '../../components/Icon.vue'
-import { roundPlace } from './presentation.js'
+import { roundPlace,turnLabel,pluralRu } from './presentation.js'
 const props=defineProps({state:Object,players:Array,me:Object,interactive:Boolean})
 const party=computed(()=>props.state.party||{})
 const final=computed(()=>props.state.phase==='RESULTS')
 const ranked=computed(()=>rank(props.players))
 const rows=computed(()=>final.value?ranked.value:[...props.players].sort((a,b)=>(roundPlace(party.value,a.id)||99)-(roundPlace(party.value,b.id)||99)))
-const winner=computed(()=>final.value?ranked.value[0]:rows.value.find(p=>roundPlace(party.value,p.id)===1))
-const leaders=computed(()=>final.value?ranked.value.filter(p=>p.rank===1):winner.value?[winner.value]:[])
+const leaders=computed(()=>final.value?ranked.value.filter(p=>p.rank===1&&(p.score??0)>0):rows.value.filter(p=>roundPlace(party.value,p.id)===1))
+const winner=computed(()=>leaders.value[0])
+function resultScore(player){return final.value?player.score??0:party.value.roundScores?.[player.id]??player.score??0}
 </script>
 <template>
   <section class="who-results" :class="{'is-tv':!interactive}">
@@ -27,8 +28,8 @@ const leaders=computed(()=>final.value?ranked.value.filter(p=>p.rank===1):winner
       <article v-for="player in rows" :key="player.id" class="who-result-row">
         <span class="who-result-rank" :class="{first:(final?player.rank:roundPlace(party,player.id))===1}">{{(final?player.rank:roundPlace(party,player.id))||'—'}}</span>
         <Avatar :value="player.avatar"/>
-        <div class="who-result-identity"><strong>{{player.name}}</strong><span>{{party.characters?.[player.id]}}</span></div>
-        <div class="who-result-score"><strong>{{player.score||0}}</strong><small>очки</small></div>
+        <div class="who-result-identity"><strong>{{player.name}}</strong><span>{{party.characters?.[player.id]}}<template v-if="party.turnCounts&&roundPlace(party,player.id)!==null"> · {{turnLabel(party.turnCounts[player.id]??1)}}</template></span></div>
+        <div class="who-result-score"><strong>{{resultScore(player)}}</strong><small>{{pluralRu(resultScore(player),'очко','очка','очков')}}</small></div>
       </article>
     </div>
   </section>

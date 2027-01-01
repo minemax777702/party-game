@@ -11,7 +11,7 @@ defineProps({players:Array,party:Object})
       <article v-for="player in players" :key="player.id" class="who-roster-item" :class="'is-'+playerStatus(party,player).kind">
         <Avatar :value="player.avatar"/>
         <div class="who-roster-info"><strong :title="player.name">{{player.name}}</strong><span>{{voteStatus(party,player)||playerStatus(party,player).label}}</span></div>
-        <span v-if="roundPlace(party,player.id)!==null" class="who-place" :class="{'first':roundPlace(party,player.id)===1}" :aria-label="playerStatus(party,player).label" :title="playerStatus(party,player).label"><Icon v-if="roundPlace(party,player.id)===1" name="trophy" size="20"/><template v-else>{{roundPlace(party,player.id)}}</template></span>
+        <span v-if="roundPlace(party,player.id)!==null" class="who-place" :aria-label="playerStatus(party,player).label" :title="playerStatus(party,player).label"><Icon name="check" size="20"/></span>
         <Icon v-else-if="playerStatus(party,player).kind==='ready'" name="check" size="22"/>
         <span v-else-if="playerStatus(party,player).kind==='active'" class="who-active-dot"></span>
       </article>

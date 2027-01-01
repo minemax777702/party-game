@@ -50,7 +50,8 @@ internal data class WhoAmIState(
     var totalQuestions: MutableMap<String, Int> = linkedMapOf(),
     var turnRemaining: Long = 0,
     var last: String = "",
-    var extras: WhoExtras? = null
+    var extras: WhoExtras? = null,
+    var turnCounts: MutableMap<String, Int>? = null
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
@@ -79,7 +80,8 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
     override fun copyState(state: WhoAmIState) = state.copy(
         order = state.order.toList(), cards = LinkedHashMap(state.cards), usedCards = LinkedHashSet(state.usedCards),
         assigned = LinkedHashSet(state.assigned), places = ArrayList(state.places), votes = LinkedHashMap(state.votes),
-        totalQuestions = LinkedHashMap(state.totalQuestions), extras = state.extras?.deepCopy()
+        totalQuestions = LinkedHashMap(state.totalQuestions), extras = state.extras?.deepCopy(),
+        turnCounts = state.turnCounts?.let { LinkedHashMap(it) }
     )
     override fun restoreState(state: Serializable) = copyState(state as WhoAmIState)
     override fun lobbyFields(settings: WhoAmISettings) = mapOf("whoSettings" to mapOf(
@@ -103,6 +105,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         s.places.clear()
         s.votes.clear()
         s.totalQuestions = LinkedHashMap(order.associateWith { 0 })
+        s.turnCounts = LinkedHashMap(order.associateWith { 0 })
         s.current = 0
         s.questionsAsked = 0
         s.last = ""
@@ -178,8 +181,17 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         s.turnRemaining = remaining
         context.transition(MatchPhase.PLAYING, remaining)
     }
+    private fun turns(s: WhoAmIState): MutableMap<String, Int> = s.turnCounts ?: LinkedHashMap(
+        s.order.associateWith { if (it in s.places || (s.step != "assign" && it == current(s))) 1 else 0 }
+    ).also { s.turnCounts = it }
+
+    private fun scoreForTurns(turns: Int): Int = (1000 / turns.coerceAtLeast(1)).coerceAtLeast(1)
+
     private fun beginTurn(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
         val s = context.state
+        val counts = turns(s)
+        val player = current(s)
+        counts[player] = (counts[player] ?: 0) + 1
         s.step = "ask"
         s.revision++
         s.votes.clear()
@@ -217,7 +229,11 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         s.step = "finished"
         s.revision++
         s.votes.clear()
-        context.summary = if (s.places.isEmpty()) "Раунд завершён" else "Первое место: " + context.players.getValue(s.places.first())
+        val counts = turns(s)
+        s.places.sortBy { counts[it] ?: 1 }
+        val best = s.places.firstOrNull()?.let { counts[it] ?: 1 }
+        val leaders = s.places.filter { (counts[it] ?: 1) == best }
+        context.summary = if (leaders.isEmpty()) "Раунд завершён" else "Первое место: " + leaders.joinToString(", ") { context.players.getValue(it) }
         context.transition(if (context.round >= context.settings.rounds) MatchPhase.RESULTS else MatchPhase.REVEAL)
     }
 
@@ -235,8 +251,8 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         if (guess && answer == "yes") {
             s.places.add(player)
             if (context.settings.variant == "chaos") extra(s).credit(player, 20)
-            val place = s.places.size
-            context.award(player, (s.order.size - place + 1) * 100, "Угадал · место $place")
+            val turns = turns(s).getValue(player).coerceAtLeast(1)
+            context.award(player, scoreForTurns(turns), "Ходов: $turns")
             s.last = "${context.players.getValue(player)} — угадал!"
             val finished = when (context.settings.finish) {
                 "quick" -> true
@@ -407,6 +423,8 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             "order" to s.order, "places" to s.places.toList(), "votes" to s.votes.keys.toList(),
             "assigned" to s.assigned.toList(), "questionsAsked" to s.questionsAsked, "questionCounts" to s.totalQuestions.toMap(),
             "last" to s.last, "rounds" to context.settings.rounds,
+            "turnCounts" to turns(s).toMap(),
+            "roundScores" to s.places.associateWith { scoreForTurns(turns(s)[it] ?: 1) },
             "duration" to when (s.step) { "assign" -> 60; "vote", "guess" -> 20; "duel" -> WhoDuelTasks.seconds; else -> context.settings.turnSeconds }
         )
         val e = extra(s)

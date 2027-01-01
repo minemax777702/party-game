@@ -46,6 +46,12 @@ watch([()=>props.state.mode,()=>props.pending],([mode,pending])=>{
 })
 const partyActive=computed(()=>!!props.state.party)
 const selectedUi=computed(()=>gameUi(props.state.mode))
+const lobbyVariant=computed(()=>selectedUi.value.lobbyVariant?.(props.state)||null)
+function selectLobbyVariant(value){
+  if(!props.me?.host||!ready.value||props.state.phase!=='LOBBY'||!lobbyVariant.value||!selectedSettings.value||value===lobbyVariant.value.value)return
+  if(!lobbyVariant.value.options.some(option=>option.value===value))return
+  send(selectedSettings.value.action,lobbyVariant.value.payload(value))
+}
 const canManageRound=computed(()=>selectedUi.value.pause(props.state))
 const canSkipRound=computed(()=>selectedUi.value.skip(props.state))
 const connected=computed(()=>props.state.players.filter(p=>p.connected).length)
@@ -92,6 +98,12 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
         <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/></div>
         <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
         <GameCatalog v-if="me.host&&games.length" :games="games" :selected="selectedGame?.id" :disabled="!ready" :configurable="configurableGames" @select="send('selectGame',{mode:$event})" @settings="openGameSettings"/>
+        <section v-if="me.host&&selectedGame&&lobbyVariant" class="panel lobby-game-variant" aria-label="Режим игры">
+          <div class="panel-heading"><h2>Режим игры</h2></div>
+          <div class="lobby-variant-options">
+            <UiButton v-for="option in lobbyVariant.options" :key="option.value" :variant="lobbyVariant.value===option.value?'primary':'secondary'" :aria-pressed="lobbyVariant.value===option.value" :disabled="!ready" @click="selectLobbyVariant(option.value)">{{option.label}}</UiButton>
+          </div>
+        </section>
         <UiStatus v-if="me.host&&!games.length" icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/>
         <UiStatus v-else-if="me.host&&!selectedGame" icon="star" message="Выберите карточку игры."/>
         <UiStatus v-if="!me.host" :icon="selectedGame?'timer':'star'" :message="selectedGame?'Ожидаем начала игры':'Пока нет доступных игр'"/>

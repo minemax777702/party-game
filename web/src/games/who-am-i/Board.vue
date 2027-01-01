@@ -11,7 +11,7 @@ import VoteProgress from './VoteProgress.vue'
 import Roster from './Roster.vue'
 import Results from './Results.vue'
 import Duel from './Duel.vue'
-import { roundPlace,hasOtherGuessers } from './presentation.js'
+import { roundPlace,hasOtherGuessers,solvedLabel } from './presentation.js'
 
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
@@ -92,7 +92,7 @@ function send(action,fields={}){
         <div v-if="duelMessage" class="chaos-notice" role="status">{{duelMessage}}</div>
         <div class="who-hero" :class="{'my-turn':mine,'is-paused':state.paused,'is-assignment':step==='assign','is-timed':party.timed,'is-voting':voting}">
           <div :key="heading" class="who-hero-top" aria-live="polite">
-            <span v-if="myPlace!==null" class="who-earned"><Icon name="trophy" size="15"/> {{myPlace===1?'Первое место':myPlace+' место'}}</span>
+            <span v-if="myPlace!==null" class="who-earned"><Icon name="trophy" size="15"/> {{solvedLabel(party,me.id)}}</span>
             <h1 class="who-heading">{{heading}}</h1>
           </div>
           <div v-if="step==='assign'" class="who-focus">
@@ -146,7 +146,7 @@ function send(action,fields={}){
       <p class="who-card-note">Не показывай этот экран другим игрокам.</p>
       <div class="who-card-list">
         <article v-for="player in privateCharacters" :key="player.id" class="who-card-item">
-          <Avatar :value="player.avatar"/><div><span>{{player.name}}<template v-if="roundPlace(party,player.id)!==null"> · {{roundPlace(party,player.id)}} место</template></span><strong>{{privateData.characters[player.id]}}</strong></div>
+          <Avatar :value="player.avatar"/><div><span>{{player.name}}<template v-if="roundPlace(party,player.id)!==null"> · {{solvedLabel(party,player.id)}}</template></span><strong>{{privateData.characters[player.id]}}</strong></div>
         </article>
       </div>
     </Modal>

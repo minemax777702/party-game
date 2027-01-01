@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {roundPlace,playerStatus,hasOtherGuessers,voteStatus} from '../src/games/who-am-i/presentation.js'
+import {roundPlace,playerStatus,hasOtherGuessers,voteStatus,pluralRu,turnLabel,solvedLabel} from '../src/games/who-am-i/presentation.js'
 
 test('solved players keep their place even when voting or disconnected',()=>{
   const party={places:['first','second'],step:'vote',current:'third',votes:['first']}
@@ -29,4 +29,14 @@ test('TV roster exposes voting progress for solved players without losing their 
   assert.equal(voteStatus(party,{...player,connected:false}),'Нет связи')
   assert.equal(voteStatus({...party,step:'ask'},player),null)
   assert.equal(roundPlace(party,player.id),1)
+})
+
+test('Russian number forms and round ranks use own turns with ties',()=>{
+  assert.deepEqual([1,2,3,4,5,11,21,22].map(n=>n+' '+pluralRu(n,'раунд','раунда','раундов')),['1 раунд','2 раунда','3 раунда','4 раунда','5 раундов','11 раундов','21 раунд','22 раунда'])
+  const party={places:['a','b','c'],turnCounts:{a:3,b:1,c:1}}
+  assert.equal(roundPlace(party,'a'),3)
+  assert.equal(roundPlace(party,'b'),1)
+  assert.equal(roundPlace(party,'c'),1)
+  assert.equal(solvedLabel(party,'a'),'Угадал за 3 хода')
+  assert.equal(turnLabel(5),'5 ходов')
 })

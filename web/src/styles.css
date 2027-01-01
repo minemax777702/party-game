@@ -318,3 +318,7 @@ body:not(.tv-mode) .screen-body.lobby-body{overflow:hidden;padding-bottom:0}
 .settings-section .ui-button--danger{background:#4b282c}
 
 .avatar-choice:disabled{opacity:.35;cursor:default}
+
+.lobby-game-variant{display:grid;gap:10px;padding:12px}
+.lobby-variant-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lobby-variant-options .ui-button{min-width:0;padding:10px 6px}

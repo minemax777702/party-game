@@ -79,7 +79,7 @@ class WhoAmIGameTest {
             }
             assertEquals("RESULTS", f.fields["phase"])
             assertTrue(f.party.containsKey("characters"))
-            assertEquals(count * 100, f.game.presentation().players.getValue(solved.first())["score"])
+            assertEquals(1000, f.game.presentation().players.getValue(solved.first())["score"])
         }
     }
 
@@ -163,7 +163,7 @@ class WhoAmIGameTest {
         f.vote("yes", guess = true)
         f.vote("yes", guess = true)
         assertEquals("RESULTS", f.fields["phase"])
-        assertEquals(600, f.game.presentation().players.values.sumOf { it["score"] as Int })
+        assertEquals(4000, f.game.presentation().players.values.sumOf { it["score"] as Int })
     }
 
     @Test fun chaosEconomyAndDuelTimeoutPreserveMainTurn() {
@@ -205,6 +205,27 @@ class WhoAmIGameTest {
         assertFalse(f.party.containsKey("coins"))
         assertFalse(f.secrets(player).containsKey(player))
         assertThrows(IllegalStateException::class.java) { f.command(voters[0], "whoReplaceUnknown") }
+    }
+
+    @Test fun fewerOwnTurnsEarnMorePointsAndEqualTurnsTie() {
+        val f = Fixture(3)
+        val first = f.current
+        f.vote("yes")
+        f.vote("yes")
+        assertEquals(1, (f.party["turnCounts"] as Map<*, *>)[first])
+        f.vote("no")
+        val second = f.current
+        f.vote("yes", guess = true)
+        val third = f.current
+        f.vote("yes", guess = true)
+        assertEquals(first, f.current)
+        assertEquals(2, (f.party["turnCounts"] as Map<*, *>)[first])
+        f.vote("yes", guess = true)
+        val scores = f.game.presentation().players
+        assertEquals(500, scores.getValue(first)["score"])
+        assertEquals(1000, scores.getValue(second)["score"])
+        assertEquals(1000, scores.getValue(third)["score"])
+        assertEquals(listOf(second, third, first), f.places)
     }
 
     @Test fun untimedTurnsSupportManualPassAndQuestionLimit() {

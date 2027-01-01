@@ -1,4 +1,5 @@
 import { whoAmI } from './games/who-am-i/definition.js'
+import { pluralRu } from './games/who-am-i/presentation.js'
 
 export const games = Object.freeze(
   (typeof __PARTY_WHO_AM_I__ === 'undefined' || __PARTY_WHO_AM_I__) ? [whoAmI] : []
@@ -14,7 +15,7 @@ export function privateKey(state, playerId) {
 }
 
 const defaultUi = {
-  lobby: (state, game) => [{icon:'star',text:game.rounds+' раундов'},{icon:'users',text:game.maximum === 2 ? '2 игрока' : 'от '+game.minimum+' игроков'}],
+  lobby: (state, game) => [{icon:'star',text:game.rounds+' '+pluralRu(game.rounds,'раунд','раунда','раундов')},{icon:'users',text:game.maximum === 2 ? '2 игрока' : 'от '+game.minimum+' игроков'}],
   pause: state => !state.party,
   skip: state => !state.party,
   resultsBoard: false,
