@@ -64,6 +64,16 @@ try {
     }
     await page.getByText(/нет доступных игр/i).first().waitFor()
     if(role==='host'){
+      const roster=page.locator('.roster-panel')
+      const ownRow=roster.locator('.player-self')
+      const guestRow=roster.locator('.player').nth(1)
+      const kick=guestRow.getByRole('button',{name:/Исключить/})
+      const rowBounds=await guestRow.boundingBox()
+      const kickBounds=await kick.boundingBox()
+      const iconBounds=await kick.locator('.app-icon').boundingBox()
+      assert.ok(kickBounds.width>=48&&kickBounds.height>=48,'Kick must retain its touch target')
+      assert.ok(rowBounds.x+rowBounds.width-iconBounds.x-iconBounds.width<=18,'Kick icon must be close to the right edge')
+      assert.ok(Math.abs((await ownRow.boundingBox()).height-rowBounds.height)<=1,'Lobby player rows must have consistent height')
       const settingsButton=page.getByRole('button',{name:'Настройки комнаты'})
       const closeBounds=await settingsButton.boundingBox()
       assert.ok(closeBounds.width>=48 && closeBounds.height>=48)

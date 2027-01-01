@@ -246,6 +246,8 @@ button:focus,input:focus,select:focus{outline:2px solid var(--accent);outline-of
 /* Mobile interaction and safe viewport handling; the television stage is unchanged. */
 body:not(.tv-mode) .ui-button--icon{width:48px;height:48px;min-height:48px}
 body:not(.tv-mode) .player .ui-button--icon{width:48px;height:48px;min-height:48px}
+body:not(.tv-mode) .players-managed .player{min-height:58px;padding-block:4px}
+body:not(.tv-mode) .players-managed .player-kick{margin-inline-end:-10px;margin-inline-start:-6px}
 body:not(.tv-mode) .game-controls>.ui-button--icon{width:48px}
 body:not(.tv-mode) .avatar-choice{min-height:48px}
 body:not(.tv-mode) .toast .ui-button{width:48px;height:48px;min-height:48px}

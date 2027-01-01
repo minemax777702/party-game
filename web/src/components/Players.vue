@@ -12,7 +12,7 @@ const ranked = computed(() => ['REVEAL','RESULTS','PARTY_SCORE'].includes(props.
 const ordered = computed(() => ranked.value ? rank(props.players) : props.players)
 </script>
 <template>
-  <div class="players">
+  <div class="players" :class="{ 'players-managed': manage && phase === 'LOBBY' }">
     <article v-for="player in ordered" :key="player.id" class="player"
       :class="{ 'player-self': player.id === self, 'player-offline': !player.connected }">
       <span v-if="ranked" class="player-rank">{{ player.rank }}</span>
@@ -28,7 +28,7 @@ const ordered = computed(() => ranked.value ? rank(props.players) : props.player
       <template v-else>
         <div class="player-points"><strong>{{ player.score ?? 0 }}</strong><small v-if="phase==='PARTY_SCORE'&&player.partyResult">{{player.partyResult.points>0?'+':''}}{{player.partyResult.points}}</small></div>
       </template>
-      <UiButton v-if="manage && !player.host" variant="icon" icon="close" :label="'Исключить '+player.name" @click="emit('kick',player.id)"/>
+      <UiButton v-if="manage && !player.host" class="player-kick" variant="icon" icon="close" :label="'Исключить '+player.name" @click="emit('kick',player.id)"/>
     </article>
     <UiStatus v-if="!players.length" icon="users" message="Пока нет игроков"/>
   </div>
