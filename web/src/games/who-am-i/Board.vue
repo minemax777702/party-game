@@ -10,7 +10,7 @@ import Timer from './Timer.vue'
 import VoteProgress from './VoteProgress.vue'
 import Roster from './Roster.vue'
 import Results from './Results.vue'
-import { roundPlace,feedback } from './presentation.js'
+import { roundPlace,feedback,hasOtherGuessers } from './presentation.js'
 
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
@@ -34,7 +34,11 @@ const assigned=computed(()=>party.value.assigned?.includes(props.me?.id))
 const voting=computed(()=>['vote','guess'].includes(step.value))
 const voters=computed(()=>players.value.filter(player=>player.id!==party.value.current))
 const myPlace=computed(()=>roundPlace(party.value,props.me?.id))
-const status=computed(()=>feedback(party.value.last,party.value))
+const status=computed(()=>props.interactive&&myPlace.value!==null?null:feedback(party.value.last,party.value))
+const progressPlayers=computed(()=>step.value==='assign'?players.value:voters.value)
+const progressCompleted=computed(()=>(step.value==='assign'?party.value.assigned:party.value.votes)||[])
+const showProgress=computed(()=>props.interactive&&(step.value==='assign'||voting.value)&&progressPlayers.value.length>1)
+const canPass=computed(()=>hasOtherGuessers(party.value))
 const canVote=computed(()=>eligible.value&&!mine.value&&voting.value&&!voted.value)
 const privateCharacters=computed(()=>players.value.filter(player=>player.id!==props.me?.id&&privateData.value?.characters?.[player.id]))
 const heading=computed(()=>{
@@ -51,7 +55,7 @@ const hint=computed(()=>{
   if(step.value==='assign')return props.interactive?(assigned.value?'Твоя карточка готова.':'Придумай персонажа для другого игрока.'):'Каждый придумывает секретного персонажа.'
   if(mine.value)return voting.value?(step.value==='guess'?'Назови свою догадку вслух.':'Послушай ответы друзей.'):'Задай вопрос о себе вслух.'
   if(props.interactive&&canVote.value)return step.value==='guess'?'Подтверди, правильно ли назван персонаж.':'Послушай вопрос и выбери ответ.'
-  if(props.interactive&&voted.value&&voting.value)return 'Ждём остальных.'
+  if(props.interactive&&voted.value&&voting.value)return voters.value.some(player=>!progressCompleted.value.includes(player.id))?'Ждём остальных.':'Ответ отправлен.'
   if(myPlace.value!==null&&!voting.value)return 'Помогай остальным своими ответами.'
   return voting.value?(step.value==='guess'?'Верно ли назван персонаж?':'Послушаем, что скажут друзья.'):'Задаёт вопрос о себе.'
 })
@@ -75,17 +79,14 @@ function send(action,fields={}){
             <h1 class="who-heading">{{heading}}</h1>
           </div>
           <div v-if="step==='assign'" class="who-focus">
-            <div class="who-symbol">?</div>
             <h2 v-if="interactive&&privateData?.assignTarget&&!assigned" class="who-name">{{playerMap[privateData.assignTarget]?.name}}</h2>
             <p class="who-hint">{{hint}}</p>
           </div>
-          <div v-else-if="interactive&&mine&&!voting" class="who-focus who-own-focus">
-            <div class="who-symbol" aria-hidden="true">?</div>
+          <div v-else-if="mine" class="who-focus who-own-focus">
             <p class="who-hint">{{hint}}</p>
           </div>
           <div v-else class="who-focus">
-            <div v-if="interactive&&myPlace!==null&&!voting" class="who-success-symbol"><Icon name="trophy" size="42"/></div>
-            <Avatar v-else-if="current" :value="current.avatar" class="who-main-avatar"/>
+            <Avatar v-if="current&&!(interactive&&myPlace!==null&&!voting)" :value="current.avatar" class="who-main-avatar"/>
             <template v-if="interactive&&!mine&&character">
               <span class="who-character-label">{{currentName}} — это</span>
               <h2 class="who-secret">{{character}}</h2>
@@ -94,7 +95,7 @@ function send(action,fields={}){
             <p class="who-hint">{{hint}}</p>
           </div>
           <div v-if="party.timed" class="who-clock"><Timer :duration="party.duration" :paused="state.paused"/></div>
-          <VoteProgress v-if="step==='assign'||voting" :players="step==='assign'?players:voters" :completed="step==='assign'?party.assigned:party.votes"/>
+          <VoteProgress v-if="showProgress" :players="progressPlayers" :completed="progressCompleted"/>
           <div v-if="status&&step==='ask'&&!state.paused" class="who-feedback" :class="status.kind" role="status"><Icon :name="status.kind==='positive'?'check':'arrow'" size="17"/><span>{{status.text}}</span></div>
         </div>
         <template v-if="interactive">
@@ -105,7 +106,7 @@ function send(action,fields={}){
           <div v-else-if="mine&&step==='ask'" class="who-actions">
             <UiButton class="who-primary" variant="primary" icon="check" :disabled="locked" @click="send('whoQuestion')">Вопрос задан</UiButton>
             <UiButton class="who-guess" icon="star" :disabled="locked" @click="send('whoGuess')">Я знаю, кто я!</UiButton>
-            <UiButton class="who-pass" icon="arrow" :disabled="locked" @click="send('whoPass')">Передать ход</UiButton>
+            <UiButton v-if="canPass" class="who-pass" icon="arrow" :disabled="locked" @click="send('whoPass')">Передать ход</UiButton>
           </div>
           <div v-else-if="canVote" class="who-actions who-votes">
             <UiButton class="who-yes" icon="check" :disabled="locked||!character" @click="send('whoVote',{answer:'yes'})">Да</UiButton>

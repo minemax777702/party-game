@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {roundPlace,playerStatus,feedback} from '../src/games/who-am-i/presentation.js'
+import {roundPlace,playerStatus,feedback,hasOtherGuessers,voteStatus} from '../src/games/who-am-i/presentation.js'
 
 test('solved players keep their place even when voting or disconnected',()=>{
   const party={places:['first','second'],step:'vote',current:'third',votes:['first']}
@@ -31,4 +31,19 @@ test('turn transfer feedback is hidden when only the current player remains',()=
     assert.equal(feedback(last,{...party,places:['first']}).kind,'neutral')
   }
   assert.deepEqual(feedback('Время хода истекло',party),{text:'Время вышло!',kind:'neutral'})
+})
+
+test('last guesser cannot transfer a turn to another player',()=>{
+  const party={order:['first','second'],places:['first'],current:'second'}
+  assert.equal(hasOtherGuessers(party),false)
+  assert.equal(hasOtherGuessers({...party,places:[]}),true)
+})
+test('TV roster exposes voting progress for solved players without losing their rank',()=>{
+  const party={step:'guess',current:'second',places:['first'],votes:['first']}
+  const player={id:'first',connected:true}
+  assert.equal(voteStatus(party,player),'Ответил')
+  assert.equal(voteStatus({...party,votes:[]},player),'Готовит ответ')
+  assert.equal(voteStatus(party,{...player,connected:false}),'Нет связи')
+  assert.equal(voteStatus({...party,step:'ask'},player),null)
+  assert.equal(roundPlace(party,player.id),1)
 })

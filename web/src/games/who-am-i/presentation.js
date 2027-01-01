@@ -11,9 +11,17 @@ export function playerStatus(party, player) {
   if(['vote','guess'].includes(party.step))return (party.votes||[]).includes(player.id)?{label:'Ответил',kind:'ready'}:{label:'Готовит ответ',kind:'waiting'}
   return {label:'В игре',kind:'waiting'}
 }
-export function feedback(last, party) {
+export function hasOtherGuessers(party) {
   const solved=new Set(party?.places||[])
-  const hasNextPlayer=(party?.order||[]).some(id=>id!==party?.current&&!solved.has(id))
+  return (party?.order||[]).some(id=>id!==party?.current&&!solved.has(id))
+}
+export function voteStatus(party, player) {
+  if(!['vote','guess'].includes(party?.step)||party.current===player.id||roundPlace(party,player.id)===null)return null
+  if(!player.connected)return 'Нет связи'
+  return (party.votes||[]).includes(player.id)?'Ответил':'Готовит ответ'
+}
+export function feedback(last, party) {
+  const hasNextPlayer=hasOtherGuessers(party)
   switch(last){
     case 'Да':
     case 'Неверная догадка': return null

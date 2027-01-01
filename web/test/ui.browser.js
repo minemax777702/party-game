@@ -250,6 +250,28 @@ try {
       assert.equal(received.gameId,'match')
       assert.equal(received.revision,4)
       assert.equal(received.round,1)
+      assert.equal(await page.locator('.who-focus .avatar').count(),0)
+      assert.equal(await page.locator('.who-progress-person').count(),count===2?0:count-1)
+      gameState.party={...gameState.party,step:'guess',duration:20}
+      pushState()
+      await page.getByRole('heading',{name:'Проверяем догадку',exact:true}).waitFor()
+      assert.equal(await page.locator('.who-focus .avatar').count(),0)
+      assert.equal(await page.locator('.who-progress-person').count(),count===2?0:count-1)
+      if(count===2){
+        gameState.party={...gameState.party,step:'ask',places:['guest']}
+        pushState()
+        await page.getByRole('heading',{name:'Твой ход!',exact:true}).waitFor()
+        assert.equal(await page.getByRole('button',{name:'Передать ход',exact:true}).count(),0)
+        gameState.party={...gameState.party,current:'guest',places:['host'],last:'Нет ответов — ход передан'}
+        pushState()
+        await page.getByRole('heading',{name:'Ты уже угадал!',exact:true}).waitFor()
+        assert.equal(await page.locator('.who-earned .app-icon').count(),1)
+        assert.equal(await page.locator('.who-focus .avatar').count(),0)
+        assert.equal(await page.locator('.who-feedback').count(),0)
+        gameState.party={...gameState.party,step:'guess',current:'host',places:[],last:''}
+        pushState()
+        await page.getByRole('heading',{name:'Проверяем догадку',exact:true}).waitFor()
+      }
     }else if(role==='play'){
       await page.getByText('Секретный персонаж',{exact:true}).waitFor()
       await page.getByRole('button',{name:'Да',exact:true}).click()
@@ -263,6 +285,12 @@ try {
       assert.equal(await page.getByRole('button',{name:'Вопрос задан'}).count(),0)
       assert.equal(await page.locator('.tv-roster').count(),0)
       assert.equal(await page.locator('.who-roster-item').count(),count)
+      assert.equal(await page.locator('.who-progress').count(),0)
+      gameState.party={...gameState.party,step:'guess',places:['guest'],votes:['guest'],duration:20}
+      pushState()
+      await page.getByRole('heading',{name:'Проверяем догадку',exact:true}).waitFor()
+      assert.equal(await page.locator('.who-progress').count(),0)
+      assert.equal(await page.locator('.who-roster-item.is-solved').getByText('Ответил',{exact:true}).count(),1)
       const board=await page.locator('.who-board').boundingBox()
       const last=await page.locator('.who-roster-item').last().boundingBox()
       assert.ok(last.y+last.height<=board.y+board.height+1,'Roster must fit TV stage')
