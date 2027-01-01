@@ -10,7 +10,7 @@ import Timer from './Timer.vue'
 import VoteProgress from './VoteProgress.vue'
 import Roster from './Roster.vue'
 import Results from './Results.vue'
-import { roundPlace,feedback,hasOtherGuessers } from './presentation.js'
+import { roundPlace,hasOtherGuessers } from './presentation.js'
 
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
 const emit=defineEmits(['command'])
@@ -34,7 +34,6 @@ const assigned=computed(()=>party.value.assigned?.includes(props.me?.id))
 const voting=computed(()=>['vote','guess'].includes(step.value))
 const voters=computed(()=>players.value.filter(player=>player.id!==party.value.current))
 const myPlace=computed(()=>roundPlace(party.value,props.me?.id))
-const status=computed(()=>props.interactive&&myPlace.value!==null?null:feedback(party.value.last,party.value))
 const progressPlayers=computed(()=>step.value==='assign'?players.value:voters.value)
 const progressCompleted=computed(()=>(step.value==='assign'?party.value.assigned:party.value.votes)||[])
 const showProgress=computed(()=>props.interactive&&(step.value==='assign'||voting.value)&&progressPlayers.value.length>1)
@@ -96,7 +95,6 @@ function send(action,fields={}){
           </div>
           <div v-if="party.timed" class="who-clock"><Timer :duration="party.duration" :paused="state.paused"/></div>
           <VoteProgress v-if="showProgress" :players="progressPlayers" :completed="progressCompleted"/>
-          <div v-if="status&&step==='ask'&&!state.paused" class="who-feedback" :class="status.kind" role="status"><Icon :name="status.kind==='positive'?'check':'arrow'" size="17"/><span>{{status.text}}</span></div>
         </div>
         <template v-if="interactive">
           <form v-if="step==='assign'&&eligible&&!assigned&&privateData?.assignTarget" class="who-actions" @submit.prevent="send('whoAssign',{card:card.trim()})">

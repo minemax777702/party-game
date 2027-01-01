@@ -214,7 +214,7 @@ try {
     const page=await context.newPage()
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
-    const gameState={protocolVersion:1,type:'state',roomId:'room',gameId:'match',sequence:1,phase:'QUESTION',round:1,total:1,paused:false,remaining:60000,mode:'who-am-i',games:[{id:'who-am-i'}],code:'4827',joinUrl:origin+'/play',locked:true,musicEnabled:true,musicVolume:35,players:[{id:'host',name:'Ведущий',host:true,connected:true,participating:true,score:0,avatar:0},{id:'guest',name:'Гость',connected:true,participating:true,score:0,avatar:1}],party:{stage:'WHO_PLAY',step:'ask',revision:4,current:'host',order:['host','guest'],places:[],votes:[],assigned:[],questionsAsked:0,questionCounts:{},last:'',rounds:1,duration:60,timed:true}}
+    const gameState={protocolVersion:1,type:'state',roomId:'room',gameId:'match',sequence:1,phase:'QUESTION',round:1,total:1,paused:false,remaining:60000,mode:'who-am-i',games:[{id:'who-am-i'}],code:'4827',joinUrl:origin+'/play',locked:true,musicEnabled:true,musicVolume:35,players:[{id:'host',name:'Ведущий',host:true,connected:true,participating:true,score:0,avatar:0},{id:'guest',name:'Гость',connected:true,participating:true,score:0,avatar:1}],party:{stage:'WHO_PLAY',step:'ask',revision:4,current:'host',order:['host','guest'],places:[],votes:[],assigned:[],questionsAsked:0,questionCounts:{},last:'Нет',rounds:1,duration:60,timed:true}}
     for(let index=2;index<count;index++){
       const id='player-'+index
       gameState.players.push({id,name:'Участник '+index+' с длинным именем',connected:index!==count-1,participating:true,score:0,avatar:index})
@@ -254,6 +254,8 @@ try {
     await page.routeWebSocket(/:8081\/?$/,ws=>{socket=ws;ws.send(JSON.stringify(gameState))})
     await page.goto(origin+'/'+role)
     await page.getByRole('heading',{name:role==='host'?'Твой ход!':role==='play'?'Что ответим?':'Сейчас ходит',exact:true}).waitFor()
+    assert.equal(await page.locator('.who-feedback').count(),0)
+    assert.equal(await page.getByText('Ответ: нет',{exact:true}).count(),0)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
     assert.equal(await page.getByText(/Угадали \d+\s*\/|Ответили \d+\s*\//).count(),0)
     if(role!=='tv'){

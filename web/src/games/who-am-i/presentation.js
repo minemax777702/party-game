@@ -20,17 +20,3 @@ export function voteStatus(party, player) {
   if(!player.connected)return 'Нет связи'
   return (party.votes||[]).includes(player.id)?'Ответил':'Готовит ответ'
 }
-export function feedback(last, party) {
-  const hasNextPlayer=hasOtherGuessers(party)
-  switch(last){
-    case 'Да':
-    case 'Неверная догадка': return null
-    case 'Нет': return {text:'Ответ: нет',kind:'neutral'}
-    case 'Не знаю / нет большинства': return {text:'Нет однозначного ответа',kind:'neutral'}
-    case 'Догадка не подтверждена': return {text:'Догадку не подтвердили',kind:'neutral'}
-    case 'Время хода истекло': return {text:'Время вышло!',kind:'neutral'}
-    case 'Нет ответов — ход передан': return hasNextPlayer?{text:'Переходим к следующему игроку',kind:'neutral'}:null
-    case 'Ход передан': case 'Ход пропущен': return hasNextPlayer?{text:'Следующий игрок!',kind:'neutral'}:null
-    default:return last?{text:last,kind:'positive'}:null
-  }
-}
