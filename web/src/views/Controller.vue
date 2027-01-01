@@ -23,6 +23,20 @@ const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.
 const games=computed(()=>availableGames(props.state))
 const selectedGame=computed(()=>games.value.find(game=>game.id===props.state.mode)||null)
 const selectedSettings=computed(()=>gameSettings(selectedGame.value?.id))
+const configurableGames=computed(()=>games.value.filter(game=>gameSettings(game.id)).map(game=>game.id))
+const settingsTarget=ref(null)
+function openGameSettings(mode){
+  if(!props.me?.host||!ready.value||props.state.phase!=='LOBBY'||!configurableGames.value.includes(mode))return
+  if(props.state.mode===mode){modal.value='settings';return}
+  settingsTarget.value=mode
+  send('selectGame',{mode})
+}
+watch([()=>props.state.mode,()=>props.pending],([mode,pending])=>{
+  if(!settingsTarget.value)return
+  if(props.state.phase!=='LOBBY'||!props.me?.host){settingsTarget.value=null;return}
+  if(mode===settingsTarget.value){settingsTarget.value=null;modal.value='settings'}
+  else if(!pending)settingsTarget.value=null
+})
 const partyActive=computed(()=>!!props.state.party)
 const selectedUi=computed(()=>gameUi(props.state.mode))
 const canManageRound=computed(()=>selectedUi.value.pause(props.state))
@@ -50,7 +64,7 @@ async function open(which){
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
-watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','room-settings'].includes(modal.value))modal.value=''})
+watch(()=>props.state.phase,()=>{settingsTarget.value=null;if(['kick','settings','history','reset','room-settings'].includes(modal.value))modal.value=''})
 watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
 </script>
 <template>
@@ -70,7 +84,7 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
         <div class="page-title"><h1>Лобби</h1><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
         <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/></div>
         <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
-        <GameCatalog v-if="me.host&&games.length" :games="games" :selected="selectedGame?.id" :disabled="!ready" @select="send('selectGame',{mode:$event})"/>
+        <GameCatalog v-if="me.host&&games.length" :games="games" :selected="selectedGame?.id" :disabled="!ready" :configurable="configurableGames" @select="send('selectGame',{mode:$event})" @settings="openGameSettings"/>
         <UiStatus v-if="me.host&&!games.length" icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/>
         <UiStatus v-else-if="me.host&&!selectedGame" icon="star" message="Выберите карточку игры."/>
         <UiStatus v-if="!me.host" :icon="selectedGame?'timer':'star'" :message="selectedGame?'Ожидаем начала игры':'Пока нет доступных игр'"/>
@@ -102,7 +116,7 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
       <section v-if="state.phase==='REVEAL'&&!selectedUi.ownsResults" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
     </template>
   </template>
-  <Modal v-if="modal==='settings' && selectedSettings" :title="selectedSettings.title" @close="open('room-settings')"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);open('room-settings')"/></Modal>
+  <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
   <Modal v-if="modal==='room-settings' && me?.host" title="Настройки комнаты" @close="modal=''">
     <div class="room-settings">
       <section v-if="state.phase==='LOBBY'" class="settings-section">
@@ -116,8 +130,7 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
         <label class="field">Громкость · {{volume}}%<input v-model.number="volume" type="range" min="0" max="100" step="5" :disabled="!ready" @change="send('music',{enabled:state.musicEnabled,volume})"></label>
       </section>
       <section v-if="state.phase==='LOBBY'" class="settings-section">
-        <h3>Игры</h3>
-        <UiButton v-if="selectedSettings" icon="settings" @click="open('settings')">Настройки игры</UiButton>
+        <h3>История</h3>
         <UiButton icon="history" :disabled="!ready" @click="open('history')">История игр</UiButton>
       </section>
       <section v-if="state.phase==='QUESTION'&&selectedUi.compactHostControls" class="settings-section">

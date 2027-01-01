@@ -88,6 +88,7 @@ try {
       await page.getByRole('checkbox',{name:'Разрешить вход игроков'}).waitFor()
       await page.getByRole('checkbox',{name:'Музыка'}).waitFor()
       await page.getByRole('button',{name:'Закрыть комнату'}).waitFor()
+      assert.equal(await page.getByRole('button',{name:'Настройки игры',exact:true}).count(),0)
       await page.getByRole('button',{name:'История игр'}).click()
       await page.getByText('Запись истории').waitFor()
       const modalBounds=await page.getByRole('dialog').boundingBox()
@@ -126,6 +127,7 @@ try {
     if(role==='host')await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
     else await page.addInitScript(()=>localStorage.setItem('party-session:player',JSON.stringify({id:'guest',token:'test'})))
     let selections=0
+    let settingsSaves=0
     await page.route('**/api/state',route=>route.fulfill({json:state}))
     await page.route('**/api/clock',route=>route.fulfill({json:{protocolVersion:1,roomId:state.roomId,serverNow:0}}))
     await page.route('**/api/command',route=>{
@@ -134,6 +136,12 @@ try {
         assert.equal(body.mode,'who-am-i')
         selections++
         state.mode=body.mode
+        state.sequence++
+      }
+      if(body.action==='whoSettings'){
+        settingsSaves++
+        assert.equal(body.finish,'quick')
+        state.whoSettings={category:body.category,difficulty:body.difficulty,assignment:body.assignment,turnSeconds:body.turnSeconds,questions:body.questions,finish:body.finish,rounds:body.rounds}
         state.sequence++
       }
       return route.fulfill({json:{protocolVersion:1,ok:true,state}})
@@ -148,8 +156,19 @@ try {
       assert.equal(await tile.getAttribute('aria-pressed'),'false')
       assert.equal(await page.locator('.roster-panel').evaluate(element=>Boolean(element.compareDocumentPosition(document.querySelector('.game-library'))&Node.DOCUMENT_POSITION_FOLLOWING)),true)
       assert.equal(await page.getByRole('button',{name:'Начать игру'}).count(),0)
-      await tile.click()
+      await tile.click({delay:650})
+      const settingsDialog=page.getByRole('dialog',{name:'Настройки «Кто я?»'})
+      await settingsDialog.waitFor()
+      await settingsDialog.getByText('Первый угадает',{exact:true}).click()
+      await settingsDialog.getByRole('button',{name:'Сохранить настройки'}).click()
+      await settingsDialog.waitFor({state:'hidden'})
       await page.waitForFunction(()=>document.querySelector('.game-tile')?.getAttribute('aria-pressed')==='true')
+      assert.equal(settingsSaves,1)
+      await tile.click({delay:650})
+      await settingsDialog.waitFor()
+      assert.equal(await settingsDialog.getByRole('radio',{name:'Первый угадает'}).isChecked(),true)
+      await settingsDialog.getByRole('button',{name:'Закрыть'}).click()
+      await settingsDialog.waitFor({state:'hidden'})
       await page.getByRole('button',{name:'Начать игру'}).waitFor()
       assert.equal(await page.getByRole('button',{name:'Начать игру'}).isEnabled(),true)
       const footerBefore=await page.locator('.lobby-footer').boundingBox()
