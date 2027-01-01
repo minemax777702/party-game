@@ -6,10 +6,6 @@ const props=defineProps({state:Object,disabled:Boolean})
 const emit=defineEmits(['save'])
 const settings=reactive({...whoDefaults,...props.state.whoSettings})
 const groups=[
-  {key:'variant',title:'Режим игры',options:[
-    {value:'classic',label:'Классический',description:'Угадывайте персонажей без монет и дуэлей.'},
-    {value:'chaos',label:'Хаос',description:'Зарабатывайте монеты за ответы «Да» и бросайте вызов соперникам.'}
-  ]},
   {key:'assignment',title:'Кто придумывает персонажей?',options:[
     {value:'automatic',label:'Игра',description:'Каждому достанется случайный персонаж.'},
     {value:'players',label:'Игроки',description:'Участники придумывают персонажей друг для друга.'}

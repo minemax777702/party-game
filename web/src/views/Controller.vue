@@ -46,11 +46,18 @@ watch([()=>props.state.mode,()=>props.pending],([mode,pending])=>{
 })
 const partyActive=computed(()=>!!props.state.party)
 const selectedUi=computed(()=>gameUi(props.state.mode))
-const lobbyVariant=computed(()=>selectedUi.value.lobbyVariant?.(props.state)||null)
-function selectLobbyVariant(value){
-  if(!props.me?.host||!ready.value||props.state.phase!=='LOBBY'||!lobbyVariant.value||!selectedSettings.value||value===lobbyVariant.value.value)return
-  if(!lobbyVariant.value.options.some(option=>option.value===value))return
-  send(selectedSettings.value.action,lobbyVariant.value.payload(value))
+const launchVariant=computed(()=>selectedUi.value.launchVariant?.(props.state)||null)
+const chosenVariant=ref(null)
+const canStart=computed(()=>Boolean(props.me?.host&&ready.value&&props.state.phase==='LOBBY'&&selectedGame.value&&connected.value>=selectedGame.value.minimum&&connected.value<=(selectedGame.value.maximum||8)))
+function requestStart(){
+  if(!canStart.value)return
+  if(!launchVariant.value){send('start');return}
+  chosenVariant.value=null
+  modal.value='launch'
+}
+function startWithVariant(){
+  if(!canStart.value||!selectedSettings.value||!launchVariant.value?.options.some(option=>option.value===chosenVariant.value))return
+  send('start',{mode:selectedGame.value.id,settingsAction:selectedSettings.value.action,settings:launchVariant.value.payload(chosenVariant.value)})
 }
 const canManageRound=computed(()=>selectedUi.value.pause(props.state))
 const canSkipRound=computed(()=>selectedUi.value.skip(props.state))
@@ -77,7 +84,7 @@ async function open(which){
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
-watch(()=>props.state.phase,()=>{settingsTarget.value=null;if(['kick','settings','history','reset','room-settings'].includes(modal.value))modal.value=''})
+watch(()=>props.state.phase,()=>{settingsTarget.value=null;if(['kick','settings','history','reset','room-settings','launch'].includes(modal.value))modal.value=''})
 watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
 </script>
 <template>
@@ -98,18 +105,12 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
         <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/></div>
         <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
         <GameCatalog v-if="me.host&&games.length" :games="games" :selected="selectedGame?.id" :disabled="!ready" :configurable="configurableGames" @select="send('selectGame',{mode:$event})" @settings="openGameSettings"/>
-        <section v-if="me.host&&selectedGame&&lobbyVariant" class="panel lobby-game-variant" aria-label="Режим игры">
-          <div class="panel-heading"><h2>Режим игры</h2></div>
-          <div class="lobby-variant-options">
-            <UiButton v-for="option in lobbyVariant.options" :key="option.value" :variant="lobbyVariant.value===option.value?'primary':'secondary'" :aria-pressed="lobbyVariant.value===option.value" :disabled="!ready" @click="selectLobbyVariant(option.value)">{{option.label}}</UiButton>
-          </div>
-        </section>
         <UiStatus v-if="me.host&&!games.length" icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/>
         <UiStatus v-else-if="me.host&&!selectedGame" icon="star" message="Выберите карточку игры."/>
         <UiStatus v-if="!me.host" :icon="selectedGame?'timer':'star'" :message="selectedGame?'Ожидаем начала игры':'Пока нет доступных игр'"/>
       </div>
       <div v-if="me.host&&selectedGame" class="action-footer lobby-footer">
-        <UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton>
+        <UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="requestStart">Начать игру</UiButton>
         <small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small>
       </div>
       <div v-else-if="!me.host" class="action-footer lobby-footer"><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
@@ -135,6 +136,17 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
       <section v-if="state.phase==='REVEAL'&&!selectedUi.ownsResults" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
     </template>
   </template>
+  <Modal v-if="modal==='launch'&&me?.host&&selectedGame&&launchVariant&&state.phase==='LOBBY'" :title="'Режим игры «'+selectedGame.title+'»'" @close="modal=''">
+    <div class="launch-variant">
+      <div class="launch-variant-options" role="group" aria-label="Выберите режим">
+        <button v-for="option in launchVariant.options" :key="option.value" type="button" class="launch-variant-card" :class="{'is-active':chosenVariant===option.value}" :aria-pressed="chosenVariant===option.value" :disabled="!ready" @click="chosenVariant=option.value">
+          <span class="launch-variant-name">{{option.label}}<Icon v-if="chosenVariant===option.value" name="check" size="20"/></span>
+          <span class="launch-variant-description">{{option.description}}</span>
+        </button>
+      </div>
+      <UiButton variant="primary" icon="play" :disabled="!canStart||!chosenVariant" @click="startWithVariant">Начать игру</UiButton>
+    </div>
+  </Modal>
   <Modal v-if="modal==='settings' && selectedSettings && me?.host && state.phase==='LOBBY'" :title="selectedSettings.title" contained @close="modal=''"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);modal=''"/></Modal>
   <Modal v-if="modal==='room-settings' && me?.host" title="Настройки комнаты" @close="modal=''">
     <div class="room-settings">

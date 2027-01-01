@@ -368,9 +368,15 @@ class GameServer(private val assets: AssetManager, val address: String, administ
             }
             "start" -> {
                 require(id == hostSession.playerId) { "Только администратор" }
-                val connected = lobby.snapshot().players.filter { it.connected }
+                val snapshot = lobby.snapshot()
+                check(snapshot.phase == LobbyPhase.WAITING)
+                val connected = snapshot.players.filter { it.connected }
                 val game = selectedGame()
                 require(connected.size in game.descriptor.minimum..game.descriptor.maximum) { "Неподходящее количество игроков" }
+                if (request.has("settingsAction") || request.has("settings")) {
+                    require(request.getString("mode") == selectedMode) { "Выбранная игра изменилась" }
+                    gameCommands.configure(selectedMode, request.getString("settingsAction"), request.getJSONObject("settings"))
+                }
                 lobby.start(session)
                 game.start(connected.associate { it.id to it.name })
             }

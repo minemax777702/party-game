@@ -148,6 +148,7 @@ try {
     else await page.addInitScript(()=>localStorage.setItem('party-session:player',JSON.stringify({id:'guest',token:'test'})))
     let selections=0
     let settingsSaves=0
+    let starts=0
     await page.route('**/api/state',route=>route.fulfill({json:state}))
     await page.route('**/api/clock',route=>route.fulfill({json:{protocolVersion:1,roomId:state.roomId,serverNow:0}}))
     await page.route('**/api/command',route=>{
@@ -157,6 +158,13 @@ try {
         selections++
         state.mode=body.mode
         state.sequence++
+      }
+      if(body.action==='start'){
+        starts++
+        assert.equal(body.mode,'who-am-i')
+        assert.equal(body.settingsAction,'whoSettings')
+        assert.equal(body.settings.variant,'chaos')
+        assert.equal(body.settings.finish,'quick')
       }
       if(body.action==='whoSettings'){
         settingsSaves++
@@ -204,14 +212,9 @@ try {
       await settingsDialog.waitFor({state:'hidden'})
       await page.waitForFunction(()=>document.querySelector('.game-tile')?.getAttribute('aria-pressed')==='true')
       assert.equal(settingsSaves,1)
-      const modePanel=page.locator('.lobby-game-variant')
-      await modePanel.getByRole('button',{name:'Хаос',exact:true}).click()
-      await page.waitForFunction(()=>document.querySelector('.lobby-game-variant button[aria-pressed="true"]')?.textContent.trim()==='Хаос')
-      assert.equal(settingsSaves,2)
       await tile.click({delay:650})
       await settingsDialog.waitFor()
       assert.equal(await settingsDialog.getByRole('radio',{name:'Первый угадает'}).isChecked(),true)
-      assert.equal(await settingsDialog.getByRole('radio',{name:'Хаос',exact:true}).isChecked(),true)
       await settingsDialog.getByRole('button',{name:'Закрыть'}).click()
       await settingsDialog.waitFor({state:'hidden'})
       await page.getByRole('button',{name:'Начать игру'}).waitFor()
@@ -227,6 +230,22 @@ try {
       assert.equal(await page.getByRole('dialog').count(),0)
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
       await page.screenshot({path:'test-output/catalog-'+width+'.png'})
+      await page.getByRole('button',{name:'Начать игру',exact:true}).click()
+      const launchDialog=page.getByRole('dialog',{name:'Режим игры «Кто я?»'})
+      await launchDialog.waitFor()
+      const launchButton=launchDialog.getByRole('button',{name:'Начать игру',exact:true})
+      assert.equal(await launchButton.isDisabled(),true)
+      await launchDialog.getByRole('button',{name:'Закрыть'}).click()
+      await launchDialog.waitFor({state:'hidden'})
+      assert.equal(starts,0)
+      await page.getByRole('button',{name:'Начать игру',exact:true}).click()
+      await launchDialog.getByRole('button',{name:/Хаос/}).click()
+      assert.equal(await launchButton.isEnabled(),true)
+      await launchButton.click()
+      await page.waitForFunction(()=>!document.querySelector('.launch-variant>.ui-button')?.disabled)
+      assert.equal(starts,1)
+      assert.equal(settingsSaves,1)
+      await launchDialog.getByRole('button',{name:'Закрыть'}).click()
     }else{
       assert.equal(await page.locator('.game-tile').count(),0)
       assert.equal(selections,0)

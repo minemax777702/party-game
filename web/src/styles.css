@@ -319,6 +319,11 @@ body:not(.tv-mode) .screen-body.lobby-body{overflow:hidden;padding-bottom:0}
 
 .avatar-choice:disabled{opacity:.35;cursor:default}
 
-.lobby-game-variant{display:grid;gap:10px;padding:12px}
-.lobby-variant-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.lobby-variant-options .ui-button{min-width:0;padding:10px 6px}
+.launch-variant,.launch-variant-options{display:grid;gap:10px;min-width:0}
+.launch-variant-card{display:grid;gap:6px;min-width:0;padding:14px;text-align:left;background:var(--panel);color:inherit;border:1px solid var(--stroke);border-radius:14px}
+.launch-variant-card.is-active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.launch-variant-card:disabled{opacity:.6}
+.launch-variant-name{display:flex;align-items:center;justify-content:space-between;font-size:17px;font-weight:750}
+.launch-variant-card.is-active .launch-variant-name{color:var(--accent)}
+.launch-variant-description{font-size:13px;color:var(--muted);line-height:1.4}
+.launch-variant>.ui-button{width:100%}
