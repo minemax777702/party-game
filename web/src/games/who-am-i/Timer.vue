@@ -11,7 +11,7 @@ const progress=computed(()=>Math.min(1,Math.max(0,remaining.value/Math.max(1,pro
   <div class="who-timer" :class="{urgent:seconds<=5&&!paused}" role="timer" :aria-label="seconds+' секунд'">
     <svg viewBox="0 0 120 120" aria-hidden="true">
       <circle class="who-timer-track" cx="60" cy="60" r="53"/>
-      <circle class="who-timer-progress" cx="60" cy="60" r="53" pathLength="100" :stroke-dasharray="100" :stroke-dashoffset="100*(1-progress)"/>
+      <circle class="who-timer-progress" cx="60" cy="60" r="53" :stroke-dasharray="2*Math.PI*53" :stroke-dashoffset="2*Math.PI*53*(1-progress)"/>
     </svg>
     <div class="who-timer-value">
       <Icon v-if="paused" name="pause" size="28"/>

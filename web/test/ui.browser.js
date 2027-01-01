@@ -115,29 +115,58 @@ try {
     await page.screenshot({path:'test-output/'+role+'-'+width+'.png'})
     await context.close()
   }
-  for(const role of ['host','tv']){
-    const context=await browser.newContext({viewport:role==='host'?{width:360,height:800}:{width:1280,height:720}})
+  for(const [role,width,height,count] of [['host',320,640,8],['host',390,844,2],['play',320,640,8],['tv',1280,720,8],['tv',1920,1080,2]]){
+    const context=await browser.newContext({viewport:{width,height}})
     const page=await context.newPage()
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
     const gameState={protocolVersion:1,type:'state',roomId:'room',gameId:'match',sequence:1,phase:'QUESTION',round:1,total:1,paused:false,remaining:60000,mode:'who-am-i',games:[{id:'who-am-i'}],code:'4827',joinUrl:origin+'/play',locked:true,musicEnabled:true,musicVolume:35,players:[{id:'host',name:'Ведущий',host:true,connected:true,participating:true,score:0,avatar:0},{id:'guest',name:'Гость',connected:true,participating:true,score:0,avatar:1}],party:{stage:'WHO_PLAY',step:'ask',revision:4,current:'host',order:['host','guest'],places:[],votes:[],assigned:[],questionsAsked:0,questionCounts:{},last:'',rounds:1,duration:60,timed:true}}
+    for(let index=2;index<count;index++){
+      const id='player-'+index
+      gameState.players.push({id,name:'Участник '+index+' с длинным именем',connected:index!==count-1,participating:true,score:0,avatar:index})
+      gameState.party.order.push(id)
+    }
     if(role==='host')await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
-    let received
+    if(role==='play'){
+      await page.addInitScript(()=>localStorage.setItem('party-session:player',JSON.stringify({id:'guest',token:'test'})))
+      gameState.party.step='vote'
+      gameState.party.duration=20
+      gameState.remaining=20000
+    }
+    let received, socket
+    function pushState(){
+      gameState.sequence++
+      socket?.send(JSON.stringify(gameState))
+    }
     await page.route('**/api/state',route=>route.fulfill({json:gameState}))
     await page.route('**/api/clock',route=>route.fulfill({json:{protocolVersion:1,roomId:'room',serverNow:0}}))
     await page.route('**/api/command',route=>{
       const body=route.request().postDataJSON()
-      if(body.action==='private')return route.fulfill({json:{protocolVersion:1,roomId:'room',gameId:'match',round:1,stage:'WHO_PLAY',characters:{guest:'Секретный персонаж'}}})
+      if(body.action==='private'){
+        const characters=Object.fromEntries(gameState.players.filter(player=>player.id!==body.id).map(player=>[player.id,player.id==='host'||player.id==='guest'?'Секретный персонаж':'Карточка '+player.id]))
+        return route.fulfill({json:{protocolVersion:1,roomId:'room',gameId:'match',round:1,stage:'WHO_PLAY',characters}})
+      }
       if(body.action==='whoQuestion'){
         received=body
         gameState.party={...gameState.party,step:'vote',revision:5,questionsAsked:1,duration:20}
         gameState.sequence++
+      }else if(body.action==='whoVote'){
+        received=body
+        gameState.party={...gameState.party,votes:['guest']}
+        gameState.sequence++
       }
       return route.fulfill({json:{protocolVersion:1,ok:true,state:gameState}})
     })
-    await page.routeWebSocket(/:8081\/?$/,ws=>ws.send(JSON.stringify(gameState)))
+    await page.routeWebSocket(/:8081\/?$/,ws=>{socket=ws;ws.send(JSON.stringify(gameState))})
     await page.goto(origin+'/'+role)
-    await page.getByRole('heading',{name:role==='host'?'Твой ход!':'Сейчас ходит',exact:true}).waitFor()
+    await page.getByRole('heading',{name:role==='host'?'Твой ход!':role==='play'?'Что ответим?':'Сейчас ходит',exact:true}).waitFor()
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    assert.equal(await page.getByText(/Угадали \d+\s*\/|Ответили \d+\s*\//).count(),0)
+    if(role!=='tv'){
+      const primary=page.getByRole('button',{name:role==='host'?'Вопрос задан':'Да',exact:true})
+      const bounds=await primary.boundingBox()
+      assert.ok(bounds && bounds.height>=48 && bounds.y+bounds.height<=height,'Primary action must fit in the initial viewport')
+    }
     if(role==='host'){
       await page.getByRole('button',{name:'Персонажи игроков'}).click()
       await page.getByText('Секретный персонаж').waitFor()
@@ -147,12 +176,40 @@ try {
       assert.equal(received.gameId,'match')
       assert.equal(received.revision,4)
       assert.equal(received.round,1)
+    }else if(role==='play'){
+      await page.getByText('Секретный персонаж',{exact:true}).waitFor()
+      await page.getByRole('button',{name:'Да',exact:true}).click()
+      await page.getByRole('heading',{name:'Ответ принят!',exact:true}).waitFor()
+      assert.equal(received.answer,'yes')
+      assert.equal(received.revision,4)
+      assert.equal(await page.locator('.who-progress-person.done').count(),1)
+      assert.equal(await page.getByRole('button',{name:'Да',exact:true}).count(),0)
     }else{
       assert.equal(await page.getByText('Секретный персонаж').count(),0)
       assert.equal(await page.getByRole('button',{name:'Вопрос задан'}).count(),0)
+      assert.equal(await page.locator('.tv-roster').count(),0)
+      assert.equal(await page.locator('.who-roster-item').count(),count)
+      const board=await page.locator('.who-board').boundingBox()
+      const last=await page.locator('.who-roster-item').last().boundingBox()
+      assert.ok(last.y+last.height<=board.y+board.height+1,'Roster must fit TV stage')
+    }
+    await page.screenshot({path:'test-output/who-am-i-'+role+'-'+width+'.png'})
+    await page.waitForFunction(()=>document.querySelector('.connection.connected')!==null)
+    gameState.phase='RESULTS'
+    gameState.party={...gameState.party,stage:'RESULTS',step:'finished',timed:false,current:null,places:['host'],characters:Object.fromEntries(gameState.players.map(p=>[p.id,'Финальный персонаж '+p.id]))}
+    gameState.players[0].score=800
+    await page.waitForTimeout(100)
+    pushState()
+    await page.getByRole('heading',{name:'Победа!',exact:true}).waitFor()
+    assert.equal(await page.locator('.who-result-row').count(),count)
+    assert.equal(await page.locator('.podium-panel').count(),0)
+    if(role==='tv'){
+      const board=await page.locator('.who-board').boundingBox()
+      const last=await page.locator('.who-result-row').last().boundingBox()
+      assert.ok(last.y+last.height<=board.y+board.height+1,'Final list must fit TV stage')
     }
     assert.deepEqual(errors,[])
-    await page.screenshot({path:'test-output/who-am-i-'+role+'.png'})
+    await page.screenshot({path:'test-output/who-am-i-results-'+role+'-'+width+'.png'})
     await context.close()
   }
 } finally {

@@ -27,8 +27,8 @@ const locked=computed(()=>props.disabled||props.state.paused)
 const privateData=computed(()=>props.interactive&&personal.value?.scope===privateKey(props.state,props.me?.id)?personal.value:null)
 const character=computed(()=>privateData.value?.characters?.[party.value.current])
 const card=ref(''),showCards=ref(false)
-watch(()=>[props.state.gameId,props.state.round],()=>{card.value='';showCards.value=false})
-watch(()=>[party.value.current,step.value],()=>{showCards.value=false})
+watch([()=>props.state.gameId,()=>props.state.round],()=>{card.value='';showCards.value=false})
+watch([()=>party.value.current,step],()=>{showCards.value=false})
 const voted=computed(()=>party.value.votes?.includes(props.me?.id))
 const assigned=computed(()=>party.value.assigned?.includes(props.me?.id))
 const voting=computed(()=>['vote','guess'].includes(step.value))
@@ -69,8 +69,8 @@ function send(action,fields={}){
     <Results v-if="step==='finished'" :state="state" :players="players" :me="me" :interactive="interactive"/>
     <div v-else class="who-layout">
       <div class="who-stage">
-        <div class="who-hero" :class="{'my-turn':mine,'is-paused':state.paused,'is-assignment':step==='assign'}">
-          <div class="who-hero-top" aria-live="polite">
+        <div class="who-hero" :class="{'my-turn':mine,'is-paused':state.paused,'is-assignment':step==='assign','is-timed':party.timed}">
+          <div :key="heading" class="who-hero-top" aria-live="polite">
             <span v-if="myPlace!==null" class="who-earned"><Icon name="trophy" size="15"/> {{myPlace===1?'Первое место':myPlace+' место'}}</span>
             <h1 class="who-heading">{{heading}}</h1>
           </div>
@@ -123,7 +123,7 @@ function send(action,fields={}){
       <p class="who-card-note">Не показывай этот экран другим игрокам.</p>
       <div class="who-card-list">
         <article v-for="player in privateCharacters" :key="player.id" class="who-card-item">
-          <Avatar :value="player.avatar"/><div><span>{{player.name}}</span><strong>{{privateData.characters[player.id]}}</strong></div>
+          <Avatar :value="player.avatar"/><div><span>{{player.name}}<template v-if="roundPlace(party,player.id)!==null"> · {{roundPlace(party,player.id)}} место</template></span><strong>{{privateData.characters[player.id]}}</strong></div>
         </article>
       </div>
     </Modal>

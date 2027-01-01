@@ -56,7 +56,7 @@
 .who-mobile .who-hero{min-height:218px}
 .who-mobile .who-hero.my-turn{min-height:235px}
 .who-mobile .who-focus{gap:5px}
-.who-mobile .who-hero:has(.who-clock) .who-main-avatar{width:43px;height:43px;border-radius:14px}
+.who-mobile .who-hero.is-timed .who-main-avatar{width:43px;height:43px;border-radius:14px}
 .who-mobile .who-main-avatar :deep(svg){width:24px;height:24px}
 .who-mobile .who-clock :deep(.who-timer){width:104px;height:104px}
 .who-mobile .who-hero:not(.my-turn) .who-clock :deep(.who-timer){width:72px;height:72px}
@@ -99,6 +99,9 @@
   .who-mobile .who-hero{border-radius:19px}
   .who-mobile .who-secret{font-size:25px}
   .who-mobile .who-actions :deep(.ui-button){font-size:15px}
+  .who-mobile :deep(.who-progress){gap:6px}
+  .who-mobile :deep(.who-progress-person .avatar){width:32px;height:32px;border-radius:10px}
+  .who-mobile :deep(.who-progress-person .avatar svg){width:18px;height:18px}
 }
 @media(prefers-reduced-motion:no-preference){
   .who-hero-top,.who-focus{animation:who-appear .16s ease-out}
