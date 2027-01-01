@@ -41,7 +41,7 @@ function send(action,fields={}){
     </template>
     <template v-else-if="step==='finished'">
       <p class="who-message">{{party.summary}}</p>
-      <div v-for="id in party.order" :key="id" class="who-row"><strong>{{name(id)}}</strong><span>{{party.characters?.[id]}}</span><small>{{party.places?.includes(id)?'Место '+(party.places.indexOf(id)+1):'Не угадал'}}</small></div>
+      <div v-for="id in party.order" :key="id" class="who-row"><strong :title="name(id)">{{name(id)}}</strong><span :title="party.characters?.[id]">{{party.characters?.[id]}}</span><small>{{party.places?.includes(id)?'Место '+(party.places.indexOf(id)+1):'Не угадал'}}</small></div>
     </template>
     <template v-else>
       <div class="who-turn">
@@ -57,9 +57,9 @@ function send(action,fields={}){
         <UiButton :disabled="locked" @click="send('whoPass')">Передать ход</UiButton>
       </div>
       <div v-else-if="eligible&&!mine&&['vote','guess'].includes(step)&&!voted" class="who-votes">
-        <UiButton variant="primary" :disabled="locked" @click="send('whoVote',{answer:'yes'})">Да</UiButton>
-        <UiButton variant="danger" :disabled="locked" @click="send('whoVote',{answer:'no'})">Нет</UiButton>
-        <UiButton :disabled="locked" @click="send('whoVote',{answer:'unknown'})">Не знаю</UiButton>
+        <UiButton variant="primary" :disabled="locked||!privateData?.characters" @click="send('whoVote',{answer:'yes'})">Да</UiButton>
+        <UiButton variant="danger" :disabled="locked||!privateData?.characters" @click="send('whoVote',{answer:'no'})">Нет</UiButton>
+        <UiButton :disabled="locked||!privateData?.characters" @click="send('whoVote',{answer:'unknown'})">Не знаю</UiButton>
       </div>
       <p v-else-if="['vote','guess'].includes(step)" class="muted">{{voted?'Голос принят. ':''}}Ответили {{party.votes?.length||0}} / {{Math.max(0,(party.order?.length||1)-1)}}</p>
       <div v-if="interactive&&eligible" class="who-characters">
@@ -88,4 +88,6 @@ function send(action,fields={}){
 .television .who-message{font-size:22px}
 .television .who-row{padding:5px 10px;line-height:1.15}
 .television .who-queue{gap:4px}
+.television .who-row strong,.television .who-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.television .who-row small{flex-shrink:0}
 </style>

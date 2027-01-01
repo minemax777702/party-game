@@ -115,6 +115,44 @@ try {
     await page.screenshot({path:'test-output/'+role+'-'+width+'.png'})
     await context.close()
   }
+  for(const role of ['host','tv']){
+    const context=await browser.newContext({viewport:role==='host'?{width:360,height:800}:{width:1280,height:720}})
+    const page=await context.newPage()
+    const errors=[]
+    page.on('pageerror',error=>errors.push(error.message))
+    const gameState={protocolVersion:1,type:'state',roomId:'room',gameId:'match',sequence:1,phase:'QUESTION',round:1,total:1,paused:false,remaining:60000,mode:'who-am-i',games:[{id:'who-am-i'}],code:'4827',joinUrl:origin+'/play',locked:true,musicEnabled:true,musicVolume:35,players:[{id:'host',name:'Ведущий',host:true,connected:true,participating:true,score:0,avatar:0},{id:'guest',name:'Гость',connected:true,participating:true,score:0,avatar:1}],party:{stage:'WHO_PLAY',step:'ask',revision:4,current:'host',order:['host','guest'],places:[],votes:[],assigned:[],questionsAsked:0,questionCounts:{},last:'',rounds:1,duration:60,timed:true}}
+    if(role==='host')await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
+    let received
+    await page.route('**/api/state',route=>route.fulfill({json:gameState}))
+    await page.route('**/api/clock',route=>route.fulfill({json:{protocolVersion:1,roomId:'room',serverNow:0}}))
+    await page.route('**/api/command',route=>{
+      const body=route.request().postDataJSON()
+      if(body.action==='private')return route.fulfill({json:{protocolVersion:1,roomId:'room',gameId:'match',round:1,stage:'WHO_PLAY',characters:{guest:'Секретный персонаж'}}})
+      if(body.action==='whoQuestion'){
+        received=body
+        gameState.party={...gameState.party,step:'vote',revision:5,questionsAsked:1,duration:20}
+        gameState.sequence++
+      }
+      return route.fulfill({json:{protocolVersion:1,ok:true,state:gameState}})
+    })
+    await page.routeWebSocket(/:8081\/?$/,ws=>ws.send(JSON.stringify(gameState)))
+    await page.goto(origin+'/'+role)
+    await page.getByRole('heading',{name:'Угадай себя'}).waitFor()
+    if(role==='host'){
+      await page.getByText('Секретный персонаж').waitFor()
+      await page.getByRole('button',{name:'Вопрос задан'}).click()
+      await page.getByText('Ответьте на вопрос',{exact:true}).waitFor()
+      assert.equal(received.gameId,'match')
+      assert.equal(received.revision,4)
+      assert.equal(received.round,1)
+    }else{
+      assert.equal(await page.getByText('Секретный персонаж').count(),0)
+      assert.equal(await page.getByRole('button',{name:'Вопрос задан'}).count(),0)
+    }
+    assert.deepEqual(errors,[])
+    await page.screenshot({path:'test-output/who-am-i-'+role+'.png'})
+    await context.close()
+  }
 } finally {
   await browser?.close()
   await new Promise(resolve=>server.close(resolve))

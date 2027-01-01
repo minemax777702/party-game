@@ -24,7 +24,7 @@ const answered=computed(()=>players.value.filter(p=>p.answered).length)
       <RoomInfo :state="state"/>
       <div v-if="selectedGame" class="tv-game-meta"><span v-for="(item,index) in (selectedGame ? selectedUi.lobby(state,selectedGame) : []).filter(item=>item.icon)" :key="index"><Icon :name="item.icon" size="21"/>{{item.text}}</span></div>
     </section>
-    <component :is="gameBoard(state.mode)" v-else-if="selectedUi.resultsBoard&&partyActive" :state="state"/>
+    <component :is="gameBoard(state.mode)" v-else-if="results&&selectedUi.resultsBoard&&partyActive" :state="state"/>
     <Podium v-else-if="results" :players="players" unit="очков"/>
     <component :is="gameBoard(state.mode)" v-else-if="partyActive" :state="state"/>
     <Countdown v-else-if="state.phase==='COUNTDOWN'" :state="state"/>

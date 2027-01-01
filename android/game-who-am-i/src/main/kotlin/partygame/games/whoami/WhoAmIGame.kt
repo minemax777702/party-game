@@ -184,7 +184,6 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
                 check(s.step == "assign" && request.player !in s.assigned)
                 val card = command.card.trim()
                 val recipient = target(s, request.player)
-                require(s.cards.none { (id, value) -> id != recipient && value.equals(card, ignoreCase = true) }) { "Этот персонаж уже выбран" }
                 s.cards[recipient] = card
                 s.assigned.add(request.player)
                 if (s.assigned.size == s.order.size) startPlaying(context)
