@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useGame, gameClockKey, connectionKey, privateGameKey } from './useGame.js'
 import Television from './views/Television.vue'
 import Controller from './views/Controller.vue'
@@ -12,7 +12,13 @@ const {state,me,online,remaining,error,pending,command,personal}=useGame(role)
 provide(gameClockKey,remaining)
 provide(connectionKey,online)
 provide(privateGameKey,personal)
-const scale=ref(1),fullscreenActive=ref(false),settingsRequest=ref(0)
+const scale=ref(1),fullscreenActive=ref(false),settingsRequest=ref(0),screenBody=ref(null)
+const lobbyBody=computed(()=>role!=='tv'&&state.value?.phase==='LOBBY'&&Boolean(me.value))
+watch([()=>state.value?.roomId,()=>state.value?.phase,lobbyBody],async()=>{
+  if(role==='tv')return
+  await nextTick()
+  if(screenBody.value)screenBody.value.scrollTop=0
+})
 const stageStyle=computed(()=>role==='tv'?{transform:'translate(-50%, -50%) scale('+scale.value+')'}:undefined)
 let errorTimer
 function resize(){scale.value=Math.min(window.innerWidth/1280,window.innerHeight/720)}
@@ -70,7 +76,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown'
           <span class="connection" role="status" :class="{connected:online,pending:online&&pending}" :title="online?(pending?'Выполняется запрос':'Подключено'):(state?'Восстанавливаем соединение':'Подключение к комнате')"><i></i><span>{{online?(pending?'Запрос…':'В сети'):(state?'Нет связи':'Соединение…')}}</span></span>
         </div>
       </header>
-      <div class="screen-body">
+      <div ref="screenBody" class="screen-body" :class="{'lobby-body':lobbyBody}">
         <div v-if="state && !online" class="connection-warning" role="status"><Icon name="info"/><span>Связь потеряна. Восстанавливаем соединение…</span></div>
         <UiStatus v-if="!state" panel variant="loading" icon="screen" title="Подключение" message="Подключитесь к локальной сети."/>
         <Television v-else-if="role==='tv'" :state="state"/>

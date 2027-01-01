@@ -16,13 +16,13 @@ function keydown(event) {
 onMounted(() => {
   previousFocus = document.activeElement
   document.body.classList.add('modal-open')
-  dialog.value.focus()
+  dialog.value.focus({preventScroll:true})
   document.addEventListener('keydown',keydown)
 })
 onUnmounted(() => {
   document.body.classList.remove('modal-open')
   document.removeEventListener('keydown',keydown)
-  previousFocus?.focus()
+  if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true})
 })
 </script>
 <template>

@@ -21,13 +21,13 @@ async function copy(value, label) {
   document.body.appendChild(field)
   let copied = false
   try {
-    field.focus()
+    field.focus({preventScroll:true})
     field.select()
     field.setSelectionRange(0, field.value.length)
     copied = document.execCommand('copy')
   } catch {} finally {
     field.remove()
-    previous?.focus()
+    if(previous?.isConnected)previous.focus({preventScroll:true})
   }
   feedback.value = copied ? label + ' скопирован' : 'Не удалось скопировать. Выделите текст вручную.'
 }

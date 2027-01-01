@@ -69,7 +69,7 @@ function send(action,fields={}){
     <Results v-if="step==='finished'" :state="state" :players="players" :me="me" :interactive="interactive"/>
     <div v-else class="who-layout">
       <div class="who-stage">
-        <div class="who-hero" :class="{'my-turn':mine,'is-paused':state.paused,'is-assignment':step==='assign','is-timed':party.timed}">
+        <div class="who-hero" :class="{'my-turn':mine,'is-paused':state.paused,'is-assignment':step==='assign','is-timed':party.timed,'is-voting':voting}">
           <div :key="heading" class="who-hero-top" aria-live="polite">
             <span v-if="myPlace!==null" class="who-earned"><Icon name="trophy" size="15"/> {{myPlace===1?'Первое место':myPlace+' место'}}</span>
             <h1 class="who-heading">{{heading}}</h1>

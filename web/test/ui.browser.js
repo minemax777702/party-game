@@ -78,7 +78,9 @@ try {
       assert.equal(await page.evaluate(()=>window.copiedRoomValue),origin+'/tv')
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
       assert.equal(await page.getByRole('button',{name:'История игр'}).count(),0)
-      await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight))
+      await page.locator('.lobby-scroll').evaluate(element=>{element.scrollTop=element.scrollHeight})
+      assert.equal(await page.evaluate(()=>window.scrollY),0)
+      assert.ok(await page.locator('.lobby-scroll').evaluate(element=>element.scrollTop>0))
       const headerBounds=await page.locator('.app-header').boundingBox()
       assert.ok(Math.abs(headerBounds.y)<=1,'Mobile header must stay visible')
       await settingsButton.click()
@@ -144,11 +146,18 @@ try {
       await tile.waitFor()
       assert.equal(await page.locator('.game-tile').count(),1)
       assert.equal(await tile.getAttribute('aria-pressed'),'false')
+      assert.equal(await page.locator('.roster-panel').evaluate(element=>Boolean(element.compareDocumentPosition(document.querySelector('.game-library'))&Node.DOCUMENT_POSITION_FOLLOWING)),true)
       assert.equal(await page.getByRole('button',{name:'Начать игру'}).count(),0)
       await tile.click()
       await page.waitForFunction(()=>document.querySelector('.game-tile')?.getAttribute('aria-pressed')==='true')
       await page.getByRole('button',{name:'Начать игру'}).waitFor()
       assert.equal(await page.getByRole('button',{name:'Начать игру'}).isEnabled(),true)
+      const footerBefore=await page.locator('.lobby-footer').boundingBox()
+      await page.locator('.lobby-scroll').evaluate(element=>{element.scrollTop=element.scrollHeight})
+      const footerAfter=await page.locator('.lobby-footer').boundingBox()
+      assert.equal(footerBefore.y,footerAfter.y)
+      assert.ok(footerAfter.y+footerAfter.height<=800)
+      assert.equal(await page.evaluate(()=>window.scrollY),0)
       await tile.click()
       assert.equal(selections,1)
       assert.equal(await page.getByRole('dialog').count(),0)
@@ -241,6 +250,19 @@ try {
     }
     await page.screenshot({path:'test-output/who-am-i-'+role+'-'+width+'.png'})
     await page.waitForFunction(()=>document.querySelector('.connection.connected')!==null)
+    gameState.paused=true
+    pushState()
+    await page.getByRole('heading',{name:'Небольшая пауза',exact:true}).waitFor()
+    const ring=await page.locator('.who-timer-ring').boundingBox()
+    const pause=await page.locator('.who-timer-value .app-icon').boundingBox()
+    assert.ok(pause.width<ring.width/2&&pause.height<ring.height/2,'Pause icon must not inherit ring size')
+    if(role==='tv'){
+      const row=await page.locator('.who-roster-item').first().boundingBox()
+      const board=await page.locator('.who-board').boundingBox()
+      assert.ok(row.height<board.height/7,'Roster rows must not stretch with few players')
+    }
+    await page.screenshot({path:'test-output/who-am-i-paused-'+role+'-'+width+'.png'})
+    gameState.paused=false
     gameState.phase='RESULTS'
     gameState.party={...gameState.party,stage:'RESULTS',step:'finished',timed:false,current:null,places:['host'],characters:Object.fromEntries(gameState.players.map(p=>[p.id,'Финальный персонаж '+p.id]))}
     gameState.players[0].score=800

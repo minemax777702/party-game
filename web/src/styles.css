@@ -286,9 +286,27 @@ body:not(.tv-mode) .shell{padding-bottom:max(24px,env(safe-area-inset-bottom))}
 @keyframes modal-appear{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 .television .ui-status.empty-state{font-size:18px}
 
-/* The mobile header stays visible while the room content scrolls. */
-body:not(.tv-mode) .app-header{position:sticky;top:0;z-index:20;background:var(--bg);height:64px;margin-bottom:12px;border-bottom:1px solid var(--stroke)}
-body:not(.tv-mode) .shell{padding-top:0}
+/* One scroll area per screen; the header and lobby actions are outside it. */
+body:not(.tv-mode),body:not(.tv-mode) #app{height:100%;overflow:hidden;overscroll-behavior:none}
+.app-viewport:not(.tv-viewport){height:100vh;height:100dvh;overflow:hidden}
+.app-viewport:not(.tv-viewport) .shell{height:100%;padding-top:0;padding-bottom:0;display:flex;flex-direction:column;min-height:0}
+body:not(.tv-mode) .app-header{position:relative;flex:0 0 64px;z-index:20;background:var(--bg);height:64px;margin-bottom:0;border-bottom:1px solid var(--stroke)}
+body:not(.tv-mode) .screen-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;padding:12px 0 max(12px,env(safe-area-inset-bottom))}
+body:not(.tv-mode) .screen-body.lobby-body{overflow:hidden;padding-bottom:0}
+.lobby-screen{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
+.lobby-scroll{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;padding:2px 2px 14px;scroll-padding:8px}
+.lobby-scroll>*{flex-shrink:0}
+.lobby-scroll .page-title{padding:0 0 2px}
+.lobby-scroll .page-title h1{margin-top:0}
+.lobby-footer{flex:none;padding:10px 0 max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--stroke);background:var(--bg)}
+.lobby-room .room-info{gap:10px}
+.lobby-room .room-code{font-size:32px;margin:3px 0 8px}
+.lobby-room .room-copy-actions{margin-top:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.lobby-room .room-copy-actions .ui-button{padding:8px 6px;min-width:0}
+.lobby-room .room-copy-actions .app-icon{width:16px;height:16px}
+.modal-open .lobby-scroll,.modal-open .screen-body{overflow:hidden!important}
+@media(max-width:350px){.lobby-room .room-copy-actions .ui-button{font-size:11px}}
+@media(max-height:420px){body:not(.tv-mode) .app-header{flex-basis:52px;height:52px}.lobby-footer{padding:6px 0}}
 .room-settings{display:flex;flex-direction:column;gap:12px}
 .settings-section{display:flex;flex-direction:column;gap:8px;padding:14px;background:var(--surface);border:1px solid var(--stroke);border-radius:14px}
 .settings-section h3{font-size:14px;color:var(--muted)}

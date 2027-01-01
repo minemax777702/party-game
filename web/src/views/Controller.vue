@@ -65,16 +65,22 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
   </form>
   <UiStatus v-else-if="!me" panel variant="error" icon="info" title="Комната недоступна" message="Откройте комнату заново в приложении."/>
   <template v-else>
-    <template v-if="state.phase==='LOBBY'">
-      <div class="page-title"><div><span class="eyebrow accent-text">{{selectedGame?.title || "Party Game"}}</span><h1>Лобби</h1></div><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
-      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/></div>
-      <GameCatalog v-if="me.host&&games.length" :games="games" :selected="selectedGame?.id" :disabled="!ready" @select="send('selectGame',{mode:$event})"/>
-      <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
-      <template v-if="me.host">
-        <div v-if="selectedGame" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else-if="!games.length" icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/><UiStatus v-else icon="star" message="Выберите карточку игры."/>
-      </template>
-      <div v-else class="action-footer"><UiStatus :icon="selectedGame ? 'timer' : 'star'" :message="selectedGame ? 'Ожидаем начала игры' : 'Пока нет доступных игр'"/><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
-    </template>
+    <section v-if="state.phase==='LOBBY'" class="lobby-screen">
+      <div class="lobby-scroll">
+        <div class="page-title"><h1>Лобби</h1><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
+        <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/></div>
+        <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
+        <GameCatalog v-if="me.host&&games.length" :games="games" :selected="selectedGame?.id" :disabled="!ready" @select="send('selectGame',{mode:$event})"/>
+        <UiStatus v-if="me.host&&!games.length" icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/>
+        <UiStatus v-else-if="me.host&&!selectedGame" icon="star" message="Выберите карточку игры."/>
+        <UiStatus v-if="!me.host" :icon="selectedGame?'timer':'star'" :message="selectedGame?'Ожидаем начала игры':'Пока нет доступных игр'"/>
+      </div>
+      <div v-if="me.host&&selectedGame" class="action-footer lobby-footer">
+        <UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton>
+        <small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small>
+      </div>
+      <div v-else-if="!me.host" class="action-footer lobby-footer"><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
+    </section>
     <template v-else-if="state.phase==='RESULTS'">
       <component :is="gameBoard(state.mode)" v-if="selectedUi.resultsBoard" :state="state" :me="me" interactive disabled/>
       <Podium v-if="!selectedUi.ownsResults" :players="state.players" unit="очков"/>

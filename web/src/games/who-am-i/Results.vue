@@ -58,7 +58,7 @@ const leaders=computed(()=>final.value?ranked.value.filter(p=>p.rank===1):winner
 .is-tv .who-result-medal :deep(svg){width:66px;height:66px}
 .is-tv .who-winner{font-size:30px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .is-tv .who-result-caption{font-size:20px}
-.is-tv .who-result-list{display:grid;grid-template-rows:auto;grid-auto-rows:minmax(0,1fr);min-height:0}
+.is-tv .who-result-list{display:grid;grid-template-rows:auto;grid-auto-rows:52px;align-content:start;gap:6px;min-height:0}
 .is-tv .who-result-list h3{font-size:22px}
 .is-tv .who-result-row{padding:5px 12px;min-height:0}
 .is-tv .who-result-identity strong,.is-tv .who-result-identity span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
