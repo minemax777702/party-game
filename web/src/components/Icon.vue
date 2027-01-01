@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 const props = defineProps({ name: { type: String, required: true }, size: { type: [Number, String], default: 20 } })
 const paths = {
+  // Lucide coins (ISC): https://lucide.dev/icons/coins
+  coins: ['M13.744 17.736a6 6 0 1 1-7.48-7.48','M15 6h1v4','m6.134 14.768.866-.5 2 3.464','M22 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0Z'],
   crown: ['m2 8 5 4 5-7 5 7 5-4-3 12H5L2 8Z','M5 16h14'],
   settings: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z','m10 3-.8 2.4-2 .9-2.4-.7-1.6 2.8 1.6 1.9v2.3l-1.6 1.9 1.6 2.8 2.4-.7 2 .9L10 21h4l.8-2.4 2-.9 2.4.7 1.6-2.8-1.6-1.9v-2.3l1.6-1.9-1.6-2.8-2.4.7-2-.9L14 3Z'],
   check: ['m5 12 4 4L19 6'],

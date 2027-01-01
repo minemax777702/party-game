@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import UiButton from '../../components/UiButton.vue'
+import Icon from '../../components/Icon.vue'
 import Timer from './Timer.vue'
 
 const props=defineProps({party:Object,playerMap:Object,me:Object,interactive:Boolean,locked:Boolean,paused:Boolean})
@@ -29,8 +30,8 @@ const name=id=>props.playerMap[id]?.name||'Игрок'
     <Timer :duration="party.duration" :paused="paused"/>
     <template v-if="choosing">
       <div v-if="canDefend" class="chaos-defense">
-        <UiButton :disabled="locked||balance<35||used.includes('shield')" @click="emit('command','whoDefend',{ability:'shield'})">Щит · 35</UiButton>
-        <UiButton :disabled="locked||balance<30||used.includes('reflect')" @click="emit('command','whoDefend',{ability:'reflect'})">Отражение · 30</UiButton>
+        <UiButton :disabled="locked||balance<35||used.includes('shield')" @click="emit('command','whoDefend',{ability:'shield'})"><span>Щит</span><span class="chaos-cost" :aria-label="'35 монет'"><Icon name="coins" size="15"/> 35</span></UiButton>
+        <UiButton :disabled="locked||balance<30||used.includes('reflect')" @click="emit('command','whoDefend',{ability:'reflect'})"><span>Отражение</span><span class="chaos-cost" :aria-label="'30 монет'"><Icon name="coins" size="15"/> 30</span></UiButton>
         <small>Щит блокирует атаку даже при поражении. Отражение возвращает атаку при победе. Каждую защиту можно использовать один раз за раунд.</small>
         <UiButton class="chaos-no-defense" :disabled="locked" @click="emit('command','whoDefend',{ability:'none'})">Без защиты</UiButton>
       </div>
@@ -67,6 +68,7 @@ const name=id=>props.playerMap[id]?.name||'Игрок'
 .chaos-duel-progress progress{width:100%;accent-color:#b4a1ff}
 .chaos-question{width:100%;display:grid;gap:10px}
 .chaos-options :deep(.ui-button){font-size:24px;min-height:56px}
+.chaos-cost{display:inline-flex;align-items:center;gap:3px;color:#ffdc91;white-space:nowrap;font-variant-numeric:tabular-nums}
 .chaos-defense small,.chaos-no-defense{grid-column:1/-1}
 .chaos-active-defense{display:grid;gap:4px;padding:10px 14px;border:1px solid #b4a1ff;border-radius:12px;background:#39324f;color:#f4edff;animation:defense-appear .25s ease-out}
 .chaos-active-defense small{color:#d4cdea}

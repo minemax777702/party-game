@@ -89,7 +89,7 @@ function send(action,fields={}){
   <section class="who-board" :class="interactive?'who-mobile':'who-tv'">
     <header class="who-header">
       <div class="who-brand"><span class="who-mark" aria-hidden="true">?</span><h2>Кто я?</h2></div>
-      <span v-if="chaos&&interactive" class="chaos-balance" aria-label="Монеты">🪙 {{balance}}</span>
+      <span v-if="chaos&&interactive" class="chaos-balance"  :aria-label="`Монеты: ${balance}`"><Icon name="coins" size="19"/> {{balance}}</span>
       <div class="who-round" :aria-label="'Раунд '+state.round+' из '+party.rounds"><span>Раунд {{state.round}}</span><span class="who-round-dots" aria-hidden="true"><i v-for="n in party.rounds" :key="n" :class="{passed:n<state.round,current:n===state.round}"></i></span></div>
     </header>
     <Results v-if="step==='finished'" :state="state" :players="players" :me="me" :interactive="interactive"/>
@@ -139,8 +139,8 @@ function send(action,fields={}){
             <UiButton class="who-unknown" :disabled="locked||!character" @click="send('whoVote',{answer:'unknown'})">Не знаю</UiButton>
           </div>
           <div v-if="canAttack" class="chaos-shop">
-            <UiButton :disabled="locked||balance<60||!party.attackReplaceAvailable" @click="send('whoAttack',{ability:'replace'})">Подмена · 60</UiButton>
-            <UiButton :disabled="locked||balance<40" @click="send('whoAttack',{ability:'steal'})">Кража · 40</UiButton>
+            <UiButton :disabled="locked||balance<60||!party.attackReplaceAvailable" @click="send('whoAttack',{ability:'replace'})"><span>Подмена</span><span class="chaos-cost" :aria-label="'60 монет'"><Icon name="coins" size="15"/> 60</span></UiButton>
+            <UiButton :disabled="locked||balance<40" @click="send('whoAttack',{ability:'steal'})"><span>Кража</span><span class="chaos-cost" :aria-label="'40 монет'"><Icon name="coins" size="15"/> 40</span></UiButton>
           </div>
           <UiButton v-if="canReplaceUnknown" :disabled="locked" @click="send('whoReplaceUnknown')">Не знаю персонажа</UiButton>
           <div v-if="eligible&&step!=='assign'" class="who-secondary">
@@ -163,8 +163,9 @@ function send(action,fields={}){
 </template>
 <style scoped src="./show.css"></style>
 <style scoped>
-.chaos-balance{color:#ffdc91;font-weight:800;white-space:nowrap;margin-left:auto}
+.chaos-balance{display:inline-flex;align-items:center;gap:5px;color:#ffdc91;font-weight:800;white-space:nowrap;margin-left:auto}
 .chaos-notice{padding:10px 12px;border:1px solid #8171b2;border-radius:12px;background:#39324f;color:#f4edff;font-size:14px}
+.chaos-cost{display:inline-flex;align-items:center;gap:3px;color:#ffdc91;white-space:nowrap;font-variant-numeric:tabular-nums}
 .chaos-shop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .who-tv :deep(.chaos-duel){flex:1;justify-content:center}
 </style>
