@@ -1,4 +1,4 @@
-export const whoAmI = Object.freeze({
+export const whoAmI = /* @__PURE__ */ Object.freeze({
   id:'who-am-i',title:'Кто я?',minimum:2,maximum:8,icon:'users',
   description:'Угадайте своего персонажа, задавая вопросы остальным.',
   ui:{

@@ -1,6 +1,8 @@
 import { whoAmI } from './games/who-am-i/definition.js'
 
-export const games = Object.freeze([whoAmI])
+export const games = Object.freeze(
+  (typeof __PARTY_WHO_AM_I__ === 'undefined' || __PARTY_WHO_AM_I__) ? [whoAmI] : []
+)
 export function availableGames(state) {
   const enabled = new Set((state?.games || []).map(game => game.id))
   return games.filter(game => enabled.has(game.id))

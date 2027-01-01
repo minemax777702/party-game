@@ -65,6 +65,9 @@ abstract class BuildWebTask : DefaultTask() {
     @get:Input
     abstract val npmVersion: Property<String>
 
+    @get:Input
+    abstract val partyGames: Property<String>
+
     @get:OutputDirectory
     abstract val destination: DirectoryProperty
 
@@ -75,6 +78,7 @@ abstract class BuildWebTask : DefaultTask() {
     fun build() {
         execOperations.exec {
             workingDir(webRoot.get().asFile)
+            environment("PARTY_GAMES", partyGames.get())
             commandLine("npm", "run", "build")
         }
     }
@@ -94,6 +98,7 @@ val buildWeb by tasks.registering(BuildWebTask::class) {
     })
     nodeVersion.set(providers.exec { commandLine("node", "--version") }.standardOutput.asText.map { it.trim() })
     npmVersion.set(providers.exec { commandLine("npm", "--version") }.standardOutput.asText.map { it.trim() })
+    partyGames.set(providers.gradleProperty("partyGames").orElse("who-am-i"))
     destination.set(webDirectory.dir("dist"))
     if (!webDirectory.file("package-lock.json").asFile.isFile) {
         outputs.doNotCacheIf("Dependency lockfile is missing", MissingWebLock())

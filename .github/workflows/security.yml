@@ -24,6 +24,15 @@ jobs:
           npm test
           npm run build
           npm audit --audit-level=moderate
+      - name: Verify build without game client modules
+        working-directory: web
+        run: |
+          PARTY_GAMES= npm run build -- --outDir dist-no-games
+          if grep -R -F 'who-am-i' dist-no-games/assets --include='*.js'; then
+            echo "::error::Disabled game is present in web bundle"
+            exit 1
+          fi
+          rm -rf dist-no-games
       - name: Test browser layouts and private history
         working-directory: web
         run: |
