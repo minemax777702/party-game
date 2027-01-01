@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { gameBoard, gameSettings, gamePersonalResult } from '../games/registry.js'
 import Players from '../components/Players.vue'
+import GameCatalog from '../components/GameCatalog.vue'
 import RoomInfo from '../components/RoomInfo.vue'
 import Countdown from '../components/Countdown.vue'
 import Podium from '../components/Podium.vue'
@@ -49,7 +50,7 @@ async function open(which){
 function kick(id){kickTarget.value=props.state.players.find(p=>p.id===id);if(kickTarget.value)modal.value='kick'}
 function confirm(action,fields={}){modal.value='';send(action,fields)}
 watch(()=>props.me?.answered,(value,old)=>{if(value&&!old&&typeof navigator.vibrate==='function')navigator.vibrate(45)})
-watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games','room-settings'].includes(modal.value))modal.value=''})
+watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','room-settings'].includes(modal.value))modal.value=''})
 watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
 </script>
 <template>
@@ -66,11 +67,11 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
   <template v-else>
     <template v-if="state.phase==='LOBBY'">
       <div class="page-title"><div><span class="eyebrow accent-text">{{selectedGame?.title || "Party Game"}}</span><h1>Лобби</h1></div><span class="tag"><Icon name="users" size="16"/>{{state.players.length}} / 8</span></div>
-      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/><div v-if="selectedGame" class="room-summary"><span v-for="(item,index) in (selectedGame ? selectedUi.lobby(state,selectedGame) : [])" :key="index"><Icon v-if="item.icon" :name="item.icon" size="17"/>{{item.text}}</span></div></div>
+      <div v-if="me.host" class="panel lobby-room"><RoomInfo :state="state" administrator/></div>
+      <GameCatalog v-if="me.host&&games.length" :games="games" :selected="selectedGame?.id" :disabled="!ready" @select="send('selectGame',{mode:$event})"/>
       <section class="panel roster-panel"><div class="panel-heading"><h2>Игроки</h2><span class="muted">{{connected}} в сети</span></div><Players :players="state.players" :phase="state.phase" :self="me.id" :manage="me.host" @kick="kick"/></section>
       <template v-if="me.host">
-        <UiButton v-if="games.length" icon="star" @click="open('games')">Выбрать игру · {{selectedGame?.title || "Party Game"}}</UiButton>
-        <div v-if="selectedGame" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/>
+        <div v-if="selectedGame" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else-if="!games.length" icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/><UiStatus v-else icon="star" message="Выберите карточку игры."/>
       </template>
       <div v-else class="action-footer"><UiStatus :icon="selectedGame ? 'timer' : 'star'" :message="selectedGame ? 'Ожидаем начала игры' : 'Пока нет доступных игр'"/><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
@@ -95,9 +96,6 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
       <section v-if="state.phase==='REVEAL'&&!selectedUi.ownsResults" class="panel roster-panel"><h2>Рейтинг</h2><Players :players="participants" :phase="partyActive?'PARTY_SCORE':state.phase" :self="me.id"/></section>
     </template>
   </template>
-  <Modal v-if="modal==='games'" title="Выберите игру" @close="modal=''">
-    <div class="game-catalog"><button v-for="game in games" :key="game.id" type="button" class="game-catalog-item" :class="{selected:selectedGame?.id===game.id}" :disabled="!ready" @click="confirm('selectGame',{mode:game.id})"><span class="game-catalog-icon"><Icon :name="game.icon" size="26"/></span><span><strong>{{game.title}}</strong><small>{{game.maximum===game.minimum?game.minimum:game.minimum+'–'+(game.maximum||8)}} игроков · {{game.description}}</small></span><Icon v-if="selectedGame?.id===game.id" name="check"/></button></div>
-  </Modal>
   <Modal v-if="modal==='settings' && selectedSettings" :title="selectedSettings.title" @close="open('room-settings')"><component :is="selectedSettings.component" :state="state" :disabled="!ready" @save="send(selectedSettings.action,$event);open('room-settings')"/></Modal>
   <Modal v-if="modal==='room-settings' && me?.host" title="Настройки комнаты" @close="modal=''">
     <div class="room-settings">

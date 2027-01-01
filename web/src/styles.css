@@ -208,13 +208,6 @@ img,svg{display:block}
 .tv-welcome .room-scan-hint{font-size:17px}
 .tv-roster .player-points{min-width:54px}
 
-.game-catalog{display:grid;gap:8px}
-.game-catalog-item{display:flex;align-items:center;text-align:left;gap:12px;padding:12px;width:100%;border:1px solid var(--stroke);border-radius:14px;background:var(--surface);min-width:0}
-.game-catalog-item.selected{border-color:var(--accent)}
-.game-catalog-item>span:nth-child(2){flex:1;min-width:0}
-.game-catalog-item strong,.game-catalog-item small{display:block;line-height:1.35}
-.game-catalog-item small{margin-top:5px}
-.game-catalog-icon{width:44px;height:44px;display:grid;place-items:center;flex:none;background:#303746;border-radius:12px;color:var(--accent)}
 .party-board{display:flex;flex-direction:column;gap:14px;min-height:0}
 .party-prompt{font-size:25px;overflow-wrap:anywhere}
 .party-form{display:grid;gap:12px}

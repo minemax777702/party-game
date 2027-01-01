@@ -115,6 +115,52 @@ try {
     await page.screenshot({path:'test-output/'+role+'-'+width+'.png'})
     await context.close()
   }
+  for(const [role,width] of [['host',320],['host',390],['play',390]]){
+    const context=await browser.newContext({viewport:{width,height:800}})
+    const page=await context.newPage()
+    const errors=[]
+    page.on('pageerror',error=>errors.push(error.message))
+    const state={protocolVersion:1,type:'state',roomId:'catalog-room',gameId:'',sequence:1,phase:'LOBBY',round:0,total:0,paused:false,remaining:0,mode:'',games:[{id:'who-am-i'},{id:'unknown-game'}],party:null,players:[...players,{id:'guest',name:'Гость',connected:true,avatar:1}],code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[]}
+    if(role==='host')await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
+    else await page.addInitScript(()=>localStorage.setItem('party-session:player',JSON.stringify({id:'guest',token:'test'})))
+    let selections=0
+    await page.route('**/api/state',route=>route.fulfill({json:state}))
+    await page.route('**/api/clock',route=>route.fulfill({json:{protocolVersion:1,roomId:state.roomId,serverNow:0}}))
+    await page.route('**/api/command',route=>{
+      const body=route.request().postDataJSON()
+      if(body.action==='selectGame'){
+        assert.equal(body.mode,'who-am-i')
+        selections++
+        state.mode=body.mode
+        state.sequence++
+      }
+      return route.fulfill({json:{protocolVersion:1,ok:true,state}})
+    })
+    await page.routeWebSocket(/:8081\/?$/,ws=>ws.send(JSON.stringify(state)))
+    await page.goto(origin+'/'+role)
+    await page.getByRole('heading',{name:'Лобби'}).waitFor()
+    if(role==='host'){
+      const tile=page.getByRole('button',{name:'Кто я?',exact:true})
+      await tile.waitFor()
+      assert.equal(await page.locator('.game-tile').count(),1)
+      assert.equal(await tile.getAttribute('aria-pressed'),'false')
+      assert.equal(await page.getByRole('button',{name:'Начать игру'}).count(),0)
+      await tile.click()
+      await page.waitForFunction(()=>document.querySelector('.game-tile')?.getAttribute('aria-pressed')==='true')
+      await page.getByRole('button',{name:'Начать игру'}).waitFor()
+      assert.equal(await page.getByRole('button',{name:'Начать игру'}).isEnabled(),true)
+      await tile.click()
+      assert.equal(selections,1)
+      assert.equal(await page.getByRole('dialog').count(),0)
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+      await page.screenshot({path:'test-output/catalog-'+width+'.png'})
+    }else{
+      assert.equal(await page.locator('.game-tile').count(),0)
+      assert.equal(selections,0)
+    }
+    assert.deepEqual(errors,[])
+    await context.close()
+  }
   for(const [role,width,height,count] of [['host',320,640,8],['host',390,844,2],['play',320,640,8],['tv',1280,720,8],['tv',1920,1080,2]]){
     const context=await browser.newContext({viewport:{width,height}})
     const page=await context.newPage()
