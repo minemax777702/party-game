@@ -258,15 +258,30 @@ class WhoAmIGameTest {
         val f = Fixture(3)
         val player = f.current
         val voters = f.order.filter { it != player }
-        val original = f.secrets(voters.first()).getValue(player)
-        f.command(voters[0], "whoReplaceUnknown")
-        assertEquals(original, f.secrets(voters[0])[player])
-        f.command(voters[1], "whoReplaceUnknown")
-        assertNotEquals(original, f.secrets(voters[0])[player])
-        assertTrue((f.party["changedCards"] as List<*>).contains(player))
-        assertFalse(f.party.containsKey("coins"))
-        assertFalse(f.secrets(player).containsKey(player))
-        assertThrows(IllegalStateException::class.java) { f.command(voters[0], "whoReplaceUnknown") }
+        val seen = mutableSetOf(f.secrets(voters.first()).getValue(player))
+        repeat(3) {
+            val previous = f.secrets(voters.first()).getValue(player)
+            val revision = f.party["revision"]
+            val version = f.party["privateVersion"] as Int
+            assertEquals(true, f.party["replacementAvailable"])
+            assertThrows(IllegalStateException::class.java) { f.command(player, "whoReplaceUnknown") }
+            f.command(voters[0], "whoReplaceUnknown")
+            assertEquals(previous, f.secrets(voters[0])[player])
+            assertThrows(IllegalStateException::class.java) { f.command(voters[0], "whoReplaceUnknown") }
+            f.command(voters[1], "whoReplaceUnknown")
+            val replacement = f.secrets(voters[0]).getValue(player)
+            assertTrue(seen.add(replacement))
+            assertEquals(replacement, f.secrets(voters[1])[player])
+            assertEquals(emptyList<String>(), f.party["replacementVotes"])
+            assertEquals(version + 1, f.party["privateVersion"])
+            assertEquals(player, f.current)
+            assertTrue((f.party["changedCards"] as List<*>).contains(player))
+            assertFalse(f.party.containsKey("coins"))
+            assertFalse(f.secrets(player).containsKey(player))
+            assertThrows(IllegalStateException::class.java) {
+                f.command(voters[0], "whoReplaceUnknown", "revision" to revision)
+            }
+        }
     }
 
     @Test fun fewerOwnTurnsEarnMorePointsAndEqualTurnsTie() {

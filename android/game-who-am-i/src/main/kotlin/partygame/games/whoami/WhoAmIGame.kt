@@ -340,11 +340,10 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
                 val e = extra(s)
                 val player = current(s)
                 check(command.revision == s.revision && s.step == "ask" && request.player != player)
-                check(player !in e.replacedByVote && replacementPool(context).isNotEmpty())
+                check(replacementPool(context).isNotEmpty()) { "Нет новых персонажей" }
                 check(e.replacementVotes.add(request.player)) { "Голос уже принят" }
                 if (e.replacementVotes.size * 2 > s.order.size - 1) {
                     replaceCard(context, player)
-                    e.replacedByVote.add(player)
                     e.replacementVotes.clear()
                     s.revision++
                     context.transition(MatchPhase.PLAYING, s.turnRemaining)
@@ -464,7 +463,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         data["privateVersion"] = e.privateVersion
         data["changedCards"] = e.changedCards.toList()
         data["replacementVotes"] = e.replacementVotes.toList()
-        data["replacementAvailable"] = !done && s.step == "ask" && current(s) !in e.replacedByVote && replacementPool(context).isNotEmpty()
+        data["replacementAvailable"] = !done && s.step == "ask" && replacementPool(context).isNotEmpty()
         if (context.settings.variant == "chaos") {
             data["variant"] = "chaos"
             data["coins"] = e.coins.toMap()
