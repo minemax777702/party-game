@@ -52,7 +52,9 @@ internal data class WhoAmIState(
     var last: String = "",
     var extras: WhoExtras? = null,
     var turnCounts: MutableMap<String, Int>? = null,
-    var usedDefenses: MutableMap<String, Set<String>>? = null
+    var usedDefenses: MutableMap<String, Set<String>>? = null,
+    var soundEvent: String? = null,
+    var soundSequence: Int = 0
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
@@ -112,6 +114,8 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         s.current = 0
         s.questionsAsked = 0
         s.last = ""
+        s.soundEvent = null
+        s.soundSequence = 0
         s.revision++
         val cards = WhoAmICards.deal(context.settings.category, context.settings.difficulty, order.size, context.random, s.usedCards)
         order.forEachIndexed { index, player -> s.cards[player] = cards[index] }
@@ -260,6 +264,11 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         context.transition(if (context.round >= context.settings.rounds) MatchPhase.RESULTS else MatchPhase.REVEAL)
     }
 
+    private fun sound(state: WhoAmIState, event: String) {
+        state.soundEvent = event
+        state.soundSequence++
+    }
+
     private fun resolveVote(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
         val s = context.state
         val player = current(s)
@@ -272,6 +281,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             else -> "unknown"
         }
         if (guess && answer == "yes") {
+            sound(s, "solved")
             s.places.add(player)
             if (context.settings.variant == "chaos") extra(s).credit(player, 20)
             val turns = turns(s).getValue(player).coerceAtLeast(1)
@@ -286,10 +296,12 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             return
         }
         if (guess) {
+            sound(s, answer)
             s.last = if (answer == "no") "Неверная догадка" else "Догадка не подтверждена"
             nextTurn(context)
             return
         }
+        sound(s, answer)
         if (answer == "yes") {
             s.turnRemaining = context.settings.turnSeconds * 1000L
             if (context.settings.variant == "chaos") extra(s).rewardYes(player)
@@ -434,11 +446,13 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             }
             "ask" -> {
                 if (context.settings.turnSeconds == 0) return false
+                sound(context.state, "timeout")
                 context.state.last = "Время хода истекло"
                 nextTurn(context)
             }
             "vote", "guess" -> {
                 if (context.state.votes.isEmpty()) {
+                    sound(context.state, "timeout")
                     context.state.last = "Нет ответов — ход передан"
                     nextTurn(context)
                 } else resolveVote(context)
@@ -458,6 +472,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             "order" to s.order, "places" to s.places.toList(), "votes" to s.votes.keys.toList(),
             "assigned" to s.assigned.toList(), "questionsAsked" to s.questionsAsked, "questionCounts" to s.totalQuestions.toMap(),
             "last" to s.last, "rounds" to context.settings.rounds,
+            "soundEvent" to s.soundEvent, "soundSequence" to s.soundSequence,
             "turnCounts" to turns(s).toMap(),
             "roundScores" to s.places.associateWith { scoreForTurns(turns(s)[it] ?: 1) },
             "duration" to when (s.step) { "assign" -> 60; "vote", "guess" -> 20; "duel" -> if (extra(s).duel?.defense.isNullOrEmpty()) 10 else WhoDuelTasks.seconds; else -> context.settings.turnSeconds }

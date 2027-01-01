@@ -53,6 +53,32 @@ class WhoAmIGameTest {
         }
     }
 
+    @Test fun soundEventsTrackRepeatedAnswersAndCorrectGuess() {
+        val f = Fixture()
+        assertEquals(0, f.party["soundSequence"])
+        assertNull(f.party["soundEvent"])
+        val first = f.current
+        repeat(2) { index ->
+            f.vote("yes")
+            assertEquals("yes", f.party["soundEvent"])
+            assertEquals(index + 1, f.party["soundSequence"])
+            assertEquals(first, f.current)
+        }
+        f.vote("unknown")
+        assertEquals("unknown", f.party["soundEvent"])
+        assertEquals(3, f.party["soundSequence"])
+        f.vote("no")
+        assertEquals("no", f.party["soundEvent"])
+        assertEquals(4, f.party["soundSequence"])
+        f.vote("yes", guess = true)
+        assertEquals("solved", f.party["soundEvent"])
+        assertEquals(5, f.party["soundSequence"])
+        f.time += 60_001
+        assertTrue(f.game.tick())
+        assertEquals("timeout", f.party["soundEvent"])
+        assertEquals(6, f.party["soundSequence"])
+    }
+
     @Test fun yesKeepsTurnAndNoPassesTurn() {
         val f = Fixture()
         val first = f.current

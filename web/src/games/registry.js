@@ -8,7 +8,12 @@ const settings = Object.freeze(enabled ? {
   'who-am-i': {title:'Настройки «Кто я?»',action:'whoSettings',component:defineAsyncComponent(() => import('./who-am-i/Settings.vue'))}
 } : {})
 const personalResults = Object.freeze({})
+const sounds = Object.freeze(enabled ? {
+  'who-am-i': defineAsyncComponent(() => import('./who-am-i/Sound.vue'))
+} : {})
 
 export function gameBoard(mode) { return boards[mode] || null }
 export function gameSettings(mode) { return settings[mode] || null }
 export function gamePersonalResult(mode) { return personalResults[mode] || null }
+
+export function gameSound(mode) { return sounds[mode] || null }

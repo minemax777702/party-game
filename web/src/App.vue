@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useGame, gameClockKey, connectionKey, privateGameKey } from './useGame.js'
 import Television from './views/Television.vue'
+import { gameSound } from './games/registry.js'
 import Controller from './views/Controller.vue'
 import UiButton from './components/UiButton.vue'
 import Icon from './components/Icon.vue'
@@ -71,6 +72,7 @@ onUnmounted(()=>{clearTimeout(errorTimer);document.removeEventListener('keydown'
       <header class="app-header">
         <div class="brand"><span class="brand-mark"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M10 7h8a6 6 0 0 1 0 12h-4v6h-4V7Zm4 4v4h4a2 2 0 0 0 0-4Z" fill="currentColor"/><circle cx="23" cy="24" r="2" fill="currentColor"/></svg></span><strong>Party<span>Game</span></strong></div>
         <div class="header-actions">
+          <component v-if="role==='tv'&&state" :is="gameSound(state.mode)" :state="state" :online="online"/>
           <UiButton v-if="role==='tv'" variant="icon" :icon="fullscreenActive?'exitFullscreen':'fullscreen'" label="Полноэкранный режим" @click="fullscreen"/>
           <UiButton v-if="role==='host' && me?.host" variant="icon" icon="settings" label="Настройки комнаты" @click="settingsRequest++"/>
           <span class="connection" role="status" :class="{connected:online,pending:online&&pending}" :title="online?(pending?'Выполняется запрос':'Подключено'):(state?'Восстанавливаем соединение':'Подключение к комнате')"><i></i><span>{{online?(pending?'Запрос…':'В сети'):(state?'Нет связи':'Соединение…')}}</span></span>

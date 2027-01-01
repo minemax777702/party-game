@@ -42,7 +42,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         })
     }
     private val stopping = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val assetPattern = Regex("/assets/[A-Za-z0-9._-]+\\.(js|css)")
+    private val assetPattern = Regex("/assets/[A-Za-z0-9._-]+\\.(js|css|ogg)")
     private val pagePaths = setOf("/", "/tv", "/play", "/host")
     private val roomId = UUID.randomUUID().toString()
     private var sequence = 0L
@@ -199,7 +199,11 @@ class GameServer(private val assets: AssetManager, val address: String, administ
                 session.method == Method.GET && session.uri in pagePaths ->
                     asset("index.html", "text/html; charset=utf-8")
                 session.method == Method.GET && assetPattern.matches(session.uri) ->
-                    asset(session.uri.removePrefix("/"), if (session.uri.endsWith(".js")) "application/javascript; charset=utf-8" else "text/css; charset=utf-8")
+                    asset(session.uri.removePrefix("/"), when {
+                        session.uri.endsWith(".js") -> "application/javascript; charset=utf-8"
+                        session.uri.endsWith(".ogg") -> "audio/ogg"
+                        else -> "text/css; charset=utf-8"
+                    })
                 session.method == Method.GET && session.uri == "/music/lobby.mp3" ->
                     audioAsset(session.uri.removePrefix("/"))
                 session.method == Method.GET && session.uri == "/qr" -> qr()
