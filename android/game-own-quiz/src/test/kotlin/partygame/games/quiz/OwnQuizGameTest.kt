@@ -126,6 +126,54 @@ class OwnQuizGameTest {
         assertTrue(seen.containsAll(listOf("normal", "auction", "cat", "allin", "blitz")))
     }
 
+    private fun specialFixture(kind: String): Fixture {
+        val question = QuizQuestion("Тест", listOf("Да"), kind, options = listOf("Да", "Нет"))
+        val pack = QuizPack("test", "Test", listOf(QuizRound(listOf("Тема"), listOf(QuizCell(0,100,question)))), emptyList(), 0)
+        return Fixture(QuizSettings(rounds=1,categories=3,questions=3,specials=true,final=false,pack=pack))
+    }
+
+    @Test fun allPlayersStakeAndAnswerPrivately() {
+        val f = specialFixture("stakeall")
+        f.choose()
+        assertEquals("allStake", f.step)
+        assertNull(f.party["question"])
+        for (id in f.ids) f.send(id,"quizStake","value" to 50)
+        assertEquals("allAnswer", f.step)
+        assertEquals(listOf("Да","Нет"), f.party["options"])
+        f.send("a","quizFinalAnswer","text" to "Да")
+        assertEquals(emptyMap<String,String>(), f.party["finalAnswers"])
+        f.send("b","quizFinalAnswer","text" to "Нет")
+        f.send("c","quizFinalAnswer","text" to "Да")
+        assertEquals(50,f.score("a"))
+        assertEquals(-50,f.score("b"))
+        assertEquals(50,f.score("c"))
+        assertEquals("reveal",f.step)
+        assertEquals("correct",f.party["soundEvent"])
+        f.expire()
+        assertEquals("finished",f.step)
+    }
+
+    @Test fun noRiskDoublesRewardAndWrongAnswerDoesNotDeduct() {
+        val f = specialFixture("norisk")
+        val chooser = f.chooser
+        f.choose()
+        f.send(chooser,"quizAnswer","text" to "Да")
+        assertEquals(200,f.score(chooser))
+        val wrong = specialFixture("norisk")
+        wrong.choose()
+        wrong.send(wrong.chooser,"quizAnswer","text" to "Нет")
+        assertEquals(0,wrong.score(wrong.chooser))
+    }
+
+    @Test fun giftAwardIsTransferredWithoutAnswer() {
+        val f = specialFixture("gift")
+        val target = f.ids.first { it != f.chooser }
+        f.choose()
+        f.send(f.chooser,"quizTarget","text" to target)
+        assertEquals(100,f.score(target))
+        assertEquals("reveal",f.step)
+    }
+
     @Test fun checkpointRestoresAnswerOwnershipAndDeadline() {
         val f = Fixture()
         f.choose()

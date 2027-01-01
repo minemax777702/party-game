@@ -11,9 +11,10 @@ const settings = Object.freeze({
   ...(quizEnabled ? {'own-quiz': {title:'Настройки «Своя игра»',action:'quizSettings',component:defineAsyncComponent(() => import('./own-quiz/Settings.vue'))}} : {})
 })
 const personalResults = Object.freeze({})
-const sounds = Object.freeze(enabled ? {
-  'who-am-i': defineAsyncComponent(() => import('./who-am-i/Sound.vue'))
-} : {})
+const sounds = Object.freeze({
+  ...(enabled ? {'who-am-i': defineAsyncComponent(() => import('./who-am-i/Sound.vue'))} : {}),
+  ...(quizEnabled ? {'own-quiz': defineAsyncComponent(() => import('./own-quiz/Sound.vue'))} : {})
+})
 
 export function gameBoard(mode) { return boards[mode] || null }
 export function gameSettings(mode) { return settings[mode] || null }

@@ -20,7 +20,7 @@ const remaining=inject(gameClockKey,ref(0))
 const seconds=computed(()=>Math.ceil(remaining.value/1000))
 const rows=computed(()=>(party.value.themes||[]).map((theme,index)=>({theme,cells:(party.value.cells||[]).filter(cell=>cell.theme===index)})))
 const columns=computed(()=>Math.max(1,...rows.value.map(row=>row.cells.length)))
-const names={auction:'Аукцион',cat:'Кот в мешке',allin:'Ва-банк',blitz:'Блиц',norisk:'Без риска',normal:'Вопрос'}
+const names={auction:'Аукцион',cat:'Кот в мешке',allin:'Ва-банк',blitz:'Блиц',norisk:'Без риска',stakeall:'Ставки для всех',gift:'Подарок',normal:'Вопрос'}
 const kind=computed(()=>names[party.value.kind]||'Вопрос')
 const answer=ref(''),stake=ref(0)
 const submitted=computed(()=>party.value.submitted?.includes(myId.value))
@@ -40,6 +40,8 @@ const title=computed(()=>{
     case 'auction':return 'Аукцион'
     case 'cat':return 'Кот в мешке'
     case 'finalThemes':return 'Финал: выберите тему'
+    case 'allStake':return 'Все делают ставки'
+    case 'allAnswer':return 'Каждый отвечает'
     case 'finalStake':return 'Финал: сделайте ставки'
     case 'finalAnswer':return 'Финальный вопрос'
     case 'reveal':return party.value.last||'Ответ'
@@ -104,7 +106,10 @@ function submitAnswer(action){
           <UiButton v-if="interactive" variant="primary" class="quiz-buzzer" :disabled="locked||party.excluded?.includes(myId)" @click="send('quizBuzz')"><Icon name="bolt" size="34"/> Хочу ответить</UiButton>
           <p v-if="party.last" class="quiz-hint">{{party.last}}. Можно перехватить вопрос.</p>
         </template>
-        <form v-if="interactive&&step==='answer'&&respondent" class="quiz-answer" @submit.prevent="submitAnswer('quizAnswer')">
+        <div v-if="party.options?.length" class="quiz-targets">
+          <UiButton v-for="option in party.options" :key="option" :disabled="!interactive||locked||!((step==='answer'&&respondent)||(['finalAnswer','allAnswer'].includes(step)&&eligible&&!submitted))" @click="send(step==='answer'?'quizAnswer':'quizFinalAnswer',{text:option})">{{option}}</UiButton>
+        </div>
+        <form v-if="interactive&&step==='answer'&&respondent&&!party.options?.length" class="quiz-answer" @submit.prevent="submitAnswer('quizAnswer')">
           <input v-model="answer" maxlength="200" placeholder="Напиши ответ" autocomplete="off" :disabled="locked" aria-label="Ответ">
           <UiButton type="submit" variant="primary" :disabled="locked||!answer.trim()">Ответить</UiButton>
           <UiButton type="button" :disabled="locked" @click="send('quizPass')">Не знаю</UiButton>
@@ -122,7 +127,7 @@ function submitAnswer(action){
           <p class="quiz-hint">{{chooser&&interactive?'Передай вопрос любому сопернику.':(byId[party.chooser]?.name||'Игрок')+' выбирает соперника.'}}</p>
           <div v-if="interactive&&chooser" class="quiz-targets"><UiButton v-for="player in players.filter(p=>p.id!==myId)" :key="player.id" :disabled="locked" @click="send('quizTarget',{text:player.id})">{{player.name}}</UiButton></div>
         </template>
-        <template v-if="step==='auction'||step==='finalStake'">
+        <template v-if="step==='auction'||step==='finalStake'||step==='allStake'">
           <p class="quiz-hint">Ставки скрыты до окончания этапа. {{party.submitted?.length||0}} из {{party.eligible?.length||0}} готовы.</p>
           <form v-if="interactive&&eligible&&!submitted" class="quiz-answer" @submit.prevent="send('quizStake',{value:stake})">
             <label>Ставка: от {{minStake}} до {{maxStake}}<input v-model.number="stake" type="number" min="0" :max="maxStake" step="1" :disabled="locked"></label>
@@ -131,8 +136,8 @@ function submitAnswer(action){
           </form>
           <p v-else-if="interactive&&submitted" class="quiz-hint">Ставка принята.</p>
         </template>
-        <template v-if="step==='finalAnswer'">
-          <form v-if="interactive&&eligible&&!submitted" class="quiz-answer" @submit.prevent="submitAnswer('quizFinalAnswer')">
+        <template v-if="step==='finalAnswer'||step==='allAnswer'">
+          <form v-if="interactive&&eligible&&!submitted&&!party.options?.length" class="quiz-answer" @submit.prevent="submitAnswer('quizFinalAnswer')">
             <input v-model="answer" maxlength="200" placeholder="Твой секретный ответ" autocomplete="off" :disabled="locked" aria-label="Ответ">
             <UiButton type="submit" variant="primary" :disabled="locked||!answer.trim()">Подтвердить</UiButton>
           </form>
@@ -140,7 +145,7 @@ function submitAnswer(action){
         </template>
         <template v-if="step==='reveal'">
           <p class="quiz-correct">{{party.answer}}</p><p v-if="party.explanation" class="quiz-hint">{{party.explanation}}</p>
-          <div v-if="party.final" class="quiz-final-scores">
+          <div v-if="party.final||party.kind==='stakeall'" class="quiz-final-scores">
             <div v-for="(points,id) in party.finalResults" :key="id"><span>{{byId[id]?.name}} · {{party.finalAnswers?.[id]||'Нет ответа'}}</span><strong>{{points>0?'+':''}}{{points}}</strong></div>
           </div>
           <UiButton v-if="interactive&&chooser" variant="primary" :disabled="locked" @click="send('quizContinue')">Дальше</UiButton>

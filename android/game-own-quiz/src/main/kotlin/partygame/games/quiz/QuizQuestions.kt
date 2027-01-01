@@ -8,7 +8,8 @@ internal data class QuizQuestion(
     val parts: List<QuizQuestion> = emptyList(),
     val media: List<QuizMediaRef> = emptyList(),
     val answerMedia: List<QuizMediaRef> = emptyList(),
-    val explanation: String = ""
+    val explanation: String = "",
+    val options: List<String>? = null
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }

@@ -158,10 +158,13 @@ internal object QuizPackage {
         val kind = if (final) "normal" else when (rawType.lowercase()) {
             "", "simple", "normal" -> "normal"
             "auction", "stake" -> "auction"
-            "cat", "bagcat", "secret", "secretwithprice" -> "cat"
+            "cat", "bagcat", "secret", "secretwithprice", "secretpublicprice" -> "cat"
+            "stakeall" -> "stakeall"
+            "secretnoquestion" -> "gift"
             "sponsored", "norisk", "foroneself" -> "norisk"
             else -> throw IllegalArgumentException("Неподдерживаемый тип вопроса")
         }
+        val options = linkedMapOf<String, String>()
         val questionText = arrayListOf<String>()
         val answerText = arrayListOf<String>()
         val questionMedia = arrayListOf<QuizMediaRef>()
@@ -169,7 +172,7 @@ internal object QuizPackage {
         fun atom(item: Element, answering: Boolean) {
             val type = item.getAttribute("type").ifBlank { "text" }
             val content = cleanText(item.textContent, 2000)
-            if (type == "text") {
+            if (type == "text" || type == "say") {
                 if (content.isNotBlank()) (if (answering) answerText else questionText).add(content)
                 return
             }
@@ -188,22 +191,57 @@ internal object QuizPackage {
         }
         if (version == 4) {
             var answering = false
+            var grouped = false
             element.child("scenario")?.children("atom").orEmpty().forEach {
-                if (it.getAttribute("type") == "marker") answering = true else atom(it, answering)
+                when (it.getAttribute("type")) {
+                    "marker" -> { require(!grouped); answering = true }
+                    "groupStart" -> { require(!grouped && !answering); grouped = true }
+                    "groupEnd" -> { require(grouped); grouped = false }
+                    else -> if (grouped) {
+                        require(it.getAttribute("type") in setOf("", "text"))
+                        val label = cleanText(it.textContent, 200)
+                        require(label.isNotBlank() && options.size < 8)
+                        options[('A' + options.size).toString()] = label
+                    } else atom(it, answering)
+                }
             }
+            require(!grouped)
         } else {
             val params = element.child("params")?.children("param").orEmpty()
-            require(params.none { it.getAttribute("name") in setOf("answerOptions", "options") }) { "Варианты ответа не поддерживаются" }
+            val answerType = params.firstOrNull { it.getAttribute("name") == "answerType" }?.textContent?.trim().orEmpty()
+            require(answerType in setOf("", "text", "select")) { "Неподдерживаемый тип ответа" }
+            val group = params.firstOrNull { it.getAttribute("name") == "answerOptions" }
+            if (group != null) {
+                val choices = group.children("param")
+                require(choices.size in 2..8)
+                for (choice in choices) {
+                    val key = choice.getAttribute("name")
+                    val items = choice.children("item")
+                    require(key.isNotBlank() && key !in options && items.isNotEmpty() &&
+                        items.all { it.getAttribute("type") in setOf("", "text") })
+                    val label = cleanText(items.joinToString(" ") { it.textContent }, 200)
+                    require(label.isNotBlank())
+                    options[key] = label
+                }
+            }
+            require(answerType != "select" || options.isNotEmpty())
             params.filter { it.getAttribute("name") in setOf("question", "answer") }.forEach { param ->
                 param.children("item").forEach { atom(it, param.getAttribute("name") == "answer") }
             }
         }
         val prompt = cleanText(questionText.joinToString("\n"), 2000).ifBlank { "Вопрос с мультимедиа" }
-        require(questionText.isNotEmpty() || questionMedia.isNotEmpty())
-        val answers = element.child("right")?.children("answer").orEmpty().map { cleanText(it.textContent, 200) }
+        require(kind == "gift" || questionText.isNotEmpty() || questionMedia.isNotEmpty() || options.isNotEmpty())
+        val rawAnswers = element.child("right")?.children("answer").orEmpty().map { cleanText(it.textContent, 200) }
             .filter { normalizeAnswer(it).isNotBlank() }.distinct()
+        val answers = if (kind == "gift") listOf("Подарочные очки") else if (options.isNotEmpty()) {
+            require(options.size in 2..8 && options.values.map(::normalizeAnswer).distinct().size == options.size)
+            rawAnswers.map { raw ->
+                options[raw] ?: options.values.firstOrNull { normalizeAnswer(it) == normalizeAnswer(raw) }
+                    ?: throw IllegalArgumentException("Неизвестный вариант ответа")
+            }.distinct()
+        } else rawAnswers
         require(answers.size in 1..12 && questionMedia.size <= 6 && answerMedia.size <= 6)
         return QuizQuestion(prompt, answers, kind, media = questionMedia, answerMedia = answerMedia,
-            explanation = cleanText(answerText.joinToString("\n"), 2000))
+            explanation = cleanText(answerText.joinToString("\n"), 2000), options = options.values.toList())
     }
 }

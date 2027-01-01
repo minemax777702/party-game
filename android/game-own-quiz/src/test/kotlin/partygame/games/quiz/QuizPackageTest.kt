@@ -51,6 +51,31 @@ class QuizPackageTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun importsTextChoicesAndKnownSpecialTypes() {
+        val dir = Files.createTempDirectory("quiz-choices").toFile()
+        try {
+            val q = """<question price="300" type="stakeAll"><params>
+                <param name="question" type="content"><item>Столица Италии?</item></param>
+                <param name="answerType">select</param><param name="answerOptions" type="group">
+                <param name="A" type="content"><item>Париж</item></param>
+                <param name="B" type="content"><item>Рим</item></param>
+                </param></params><right><answer>B</answer></right></question>"""
+            val gift = """<question price="100" type="secretNoQuestion"/>"""
+            val pack = QuizPackage.read(ByteArrayInputStream(zip(xml(5,q+gift))),dir)
+            val cells = pack.rounds.single().cells
+            assertEquals(2,cells.size)
+            assertEquals("stakeall",cells[0].question.kind)
+            assertEquals(listOf("Париж","Рим"),cells[0].question.options)
+            assertEquals(listOf("Рим"),cells[0].question.answers)
+            assertEquals("gift",cells[1].question.kind)
+            val legacy = """<question price="100"><scenario><atom>Выберите</atom>
+                <atom type="groupStart"/><atom>Да</atom><atom>Нет</atom><atom type="groupEnd"/>
+                </scenario><right><answer>A</answer></right></question>"""
+            val old = QuizPackage.read(ByteArrayInputStream(zip(xml(4,legacy))),dir)
+            assertEquals(listOf("Да"),old.rounds.single().cells.single().question.answers)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun rejectsTraversalAndXmlEntities() {
         val dir = Files.createTempDirectory("quiz-reject").toFile()
         try {

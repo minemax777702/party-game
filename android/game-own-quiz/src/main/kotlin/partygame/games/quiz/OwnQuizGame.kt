@@ -55,7 +55,9 @@ internal data class QuizState(
     var finalOptions: List<QuizFinal> = emptyList(),
     var finalChooser: String = "",
     var reviewText: String = "",
-    var reviewVotes: Map<String, Boolean> = emptyMap()
+    var reviewVotes: Map<String, Boolean> = emptyMap(),
+    var soundEvent: String? = null,
+    var soundSequence: Int = 0
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
@@ -109,6 +111,11 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         }
     }
 
+    private fun sound(s: QuizState, event: String) {
+        s.soundEvent = event
+        s.soundSequence++
+    }
+
     private fun stage(c: PartyMatchContext<QuizState, QuizSettings>, step: String, seconds: Int) {
         c.state.step = step
         c.state.revision++
@@ -127,7 +134,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             data.questions.drop((c.round - 1) * 5).take(c.settings.questions).mapIndexed { index, question ->
                 QuizCell(theme, (index + 1) * c.round * 100, question)
             }
-        }).map { cell -> if (!c.settings.specials) cell.copy(question = cell.question.copy(kind = "normal")) else cell }.toMutableList()
+        }).map { cell -> if (!c.settings.specials && cell.question.kind != "gift") cell.copy(question = cell.question.copy(kind = "normal")) else cell }.toMutableList()
         if (c.settings.specials && imported == null) {
             val indexes = cells.indices.shuffled(c.random)
             val types = listOf("auction", "cat", "allin", "blitz", "norisk")
@@ -153,6 +160,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         s.finalResults = emptyMap()
         s.last = ""
         s.revealed = ""
+        sound(s, "round")
         stage(c, "board", 30)
     }
 
@@ -168,7 +176,8 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     }
     private fun award(c: PartyMatchContext<QuizState, QuizSettings>, id: String, amount: Int) {
         val points = if (c.settings.negative) amount else amount.coerceAtLeast(-c.scores.getValue(id).coerceAtLeast(0))
-        c.award(id, points, if (points >= 0) "+$points" else "$points")
+        val bounded = (c.scores.getValue(id).toLong() + points).coerceIn(-1_000_000L, 1_000_000L).toInt() - c.scores.getValue(id)
+        c.award(id, bounded, if (bounded >= 0) "+$bounded" else "$bounded")
     }
     private fun maxStake(c: PartyMatchContext<QuizState, QuizSettings>, player: String): Int =
         if (c.state.isFinal) c.scores.getValue(player).coerceAtLeast(0)
@@ -187,14 +196,18 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         s.part = 0
         s.stakes = emptyMap()
         s.submissions = emptyMap()
+        s.finalResults = emptyMap()
         s.last = ""
         s.revealed = ""
         s.reviewText = ""
         s.reviewVotes = emptyMap()
+        sound(s, if (question(s).kind == "normal") "select" else "special")
         when (question(s).kind) {
             "auction" -> stage(c, "auction", 20)
             "cat" -> stage(c, "cat", 20)
             "norisk" -> startAnswer(c, s.chooser)
+            "stakeall" -> stage(c, "allStake", 20)
+            "gift" -> stage(c, "cat", 20)
             "allin" -> {
                 s.respondent = s.chooser
                 s.value = c.scores.getValue(s.chooser).takeIf { it > 0 } ?: s.value
@@ -213,7 +226,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         val s = c.state
         val ranked = s.order.sortedWith(compareByDescending<String> { s.stakes[it] ?: 0 }
             .thenBy { if (it == s.chooser) 0 else 1 }.thenBy { s.order.indexOf(it) })
-        val winner = ranked.first()
+        val winner = ranked.firstOrNull { (s.stakes[it] ?: 0) > 0 } ?: s.chooser
         s.value = maxOf(s.value, s.stakes[winner] ?: 0)
         s.stakes = emptyMap()
         startAnswer(c, winner)
@@ -222,7 +235,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     private fun reveal(c: PartyMatchContext<QuizState, QuizSettings>, text: String) {
         val s = c.state
         s.last = text
-        s.revealed = if (question(s).kind == "blitz")
+        s.revealed = if (question(s).kind == "gift") "Подарочные очки" else if (question(s).kind == "blitz")
             question(s).parts.joinToString(" · ") { it.answers.first() } else question(s).answers.first()
         stage(c, "reveal", 7)
     }
@@ -230,7 +243,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     private fun answer(c: PartyMatchContext<QuizState, QuizSettings>, text: String) {
         val s = c.state
         val right = correct(activeQuestion(s), text)
-        if (!right && c.settings.review && normalizeAnswer(text).isNotBlank()) {
+        if (!right && c.settings.review && activeQuestion(s).options.orEmpty().isEmpty() && normalizeAnswer(text).isNotBlank()) {
             s.reviewText = text
             s.reviewVotes = emptyMap()
             stage(c, "review", 15)
@@ -245,15 +258,17 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         val q = question(s)
         s.reviewText = ""
         s.reviewVotes = emptyMap()
+        sound(s, if (right) "correct" else "wrong")
         if (right && q.kind == "blitz" && s.part + 1 < q.parts.size) {
             s.part++
             stage(c, "answer", c.settings.answerSeconds)
             return
         }
         if (right) {
-            award(c, player, s.value)
+            val before = c.scores.getValue(player)
+            award(c, player, if (q.kind == "norisk") 2 * s.value else s.value)
             s.chooser = player
-            reveal(c, "Верно! +${s.value}")
+            reveal(c, "Верно! +${c.scores.getValue(player) - before}")
         } else {
             if (q.kind != "norisk") award(c, player, -s.value)
             s.excluded = s.excluded + player
@@ -271,6 +286,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         if (s.isFinal) {
             s.step = "finished"
             s.revision++
+            sound(s, "finish")
             c.transition(MatchPhase.RESULTS)
         } else if (s.used.size < s.cells.size) {
             s.selected = -1
@@ -295,10 +311,12 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             s.finalResults = emptyMap()
             s.last = ""
             s.revealed = ""
+            sound(s, "special")
             if (s.finalOptions.size == 1) selectFinal(c) else stage(c, "finalThemes", 20)
         } else {
             s.step = "finished"
             s.revision++
+            sound(s, "finish")
             c.transition(MatchPhase.RESULTS)
         }
     }
@@ -323,6 +341,34 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         }
     }
 
+    private fun target(c: PartyMatchContext<QuizState, QuizSettings>, player: String) {
+        val s = c.state
+        if (question(s).kind == "gift") {
+            val before = c.scores.getValue(player)
+            award(c, player, s.value)
+            s.chooser = player
+            sound(s, "correct")
+            reveal(c, "Подарок: +${c.scores.getValue(player) - before}")
+        } else startAnswer(c, player)
+    }
+
+    private fun allAnswers(c: PartyMatchContext<QuizState, QuizSettings>) {
+        val s = c.state
+        s.order.forEach { if (it !in s.stakes) s.stakes = s.stakes + (it to 0) }
+        stage(c, "allAnswer", c.settings.answerSeconds)
+    }
+
+    private fun finishAll(c: PartyMatchContext<QuizState, QuizSettings>) {
+        val s = c.state
+        s.finalResults = s.stakes.mapValues { (player, stake) ->
+            val before = c.scores.getValue(player)
+            award(c, player, if (correct(question(s), s.submissions[player].orEmpty())) stake else -stake)
+            c.scores.getValue(player) - before
+        }
+        sound(s, "correct")
+        reveal(c, "Общий вопрос завершён")
+    }
+
     private fun finalAnswers(c: PartyMatchContext<QuizState, QuizSettings>) {
         val s = c.state
         eligibleFinal(c).forEach { player -> if (player !in s.stakes) s.stakes = s.stakes + (player to 0) }
@@ -332,9 +378,11 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     private fun finishFinal(c: PartyMatchContext<QuizState, QuizSettings>) {
         val s = c.state
         s.finalResults = s.stakes.mapValues { (player, stake) ->
-            if (correct(question(s), s.submissions[player].orEmpty())) stake else -stake
+            val before = c.scores.getValue(player)
+            award(c, player, if (correct(question(s), s.submissions[player].orEmpty())) stake else -stake)
+            c.scores.getValue(player) - before
         }
-        s.finalResults.forEach { (player, points) -> award(c, player, points) }
+        sound(s, "correct")
         reveal(c, "Финальный раунд завершён")
     }
 
@@ -351,6 +399,7 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             }
             "quizBuzz" -> {
                 check(s.step == "buzz" && player !in s.excluded) { "Право ответа уже получено" }
+                sound(s, "buzz")
                 startAnswer(c, player)
             }
             "quizAnswer", "quizPass" -> {
@@ -369,25 +418,26 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             }
             "quizTarget" -> {
                 check(s.step == "cat" && player == s.chooser && command.text in s.order && command.text != player)
-                startAnswer(c, command.text)
+                target(c, command.text)
             }
             "quizRemoveTheme" -> {
                 check(s.step == "finalThemes" && player == s.finalChooser)
                 removeTheme(c, command.index)
             }
             "quizStake" -> {
-                check(s.step in setOf("auction", "finalStake") && player !in s.stakes)
+                check(s.step in setOf("auction", "finalStake", "allStake") && player !in s.stakes)
                 check(!s.isFinal || player in eligibleFinal(c))
-                val minimum = if (s.isFinal) 0 else s.value
+                val minimum = if (s.isFinal || s.step == "allStake") 0 else s.value
                 require(command.index == 0 || command.index in minimum..maxStake(c, player)) { "Недопустимая ставка" }
                 s.stakes = s.stakes + (player to command.index)
                 if (s.step == "auction" && s.stakes.size == s.order.size) finishAuction(c)
                 else if (s.step == "finalStake" && s.stakes.size == eligibleFinal(c).size) finalAnswers(c)
+                else if (s.step == "allStake" && s.stakes.size == s.order.size) allAnswers(c)
             }
             "quizFinalAnswer" -> {
-                check(s.step == "finalAnswer" && player in s.stakes && player !in s.submissions)
+                check(s.step in setOf("finalAnswer", "allAnswer") && player in s.stakes && player !in s.submissions)
                 s.submissions = s.submissions + (player to command.text)
-                if (s.submissions.size == s.stakes.size) finishFinal(c)
+                if (s.submissions.size == s.stakes.size) { if (s.isFinal) finishFinal(c) else finishAll(c) }
             }
             "quizContinue" -> {
                 check(s.step == "reveal" && player == s.chooser)
@@ -405,12 +455,14 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
         val s = c.state
         when (s.step) {
             "board" -> select(c, s.cells.indices.first { it !in s.used })
-            "reading" -> stage(c, "buzz", 12)
-            "buzz" -> reveal(c, "Время истекло")
+            "reading" -> { sound(s, "ready"); stage(c, "buzz", 12) }
+            "buzz" -> { sound(s, "timeout"); reveal(c, "Время истекло") }
             "answer" -> answer(c, "")
             "review" -> resolveAnswer(c, s.reviewVotes.values.count { it } * 2 > s.order.size - 1)
             "auction" -> finishAuction(c)
-            "cat" -> startAnswer(c, s.order.first { it != s.chooser })
+            "cat" -> target(c, s.order.first { it != s.chooser })
+            "allStake" -> allAnswers(c)
+            "allAnswer" -> finishAll(c)
             "finalThemes" -> removeTheme(c, s.finalOptions.indices.random(c.random))
             "finalStake" -> finalAnswers(c)
             "finalAnswer" -> finishFinal(c)
@@ -423,15 +475,16 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
     override fun publicState(c: PartyMatchContext<QuizState, QuizSettings>): MatchPublicState {
         val s = c.state
         val reveal = s.step in setOf("reveal", "finished")
-        val showQuestion = s.step in setOf("reading", "buzz", "answer", "review", "finalAnswer", "reveal")
+        val showQuestion = s.step in setOf("reading", "buzz", "answer", "review", "finalAnswer", "allAnswer", "reveal")
         val submitted = when (s.step) {
-            "auction", "finalStake" -> s.stakes.keys
-            "finalAnswer" -> s.submissions.keys
+            "auction", "finalStake", "allStake" -> s.stakes.keys
+            "finalAnswer", "allAnswer" -> s.submissions.keys
             "review" -> s.reviewVotes.keys
             else -> emptySet()
         }
         val data = linkedMapOf<String, Any?>(
             "step" to s.step, "revision" to s.revision, "chooser" to s.chooser,
+            "soundEvent" to s.soundEvent, "soundSequence" to s.soundSequence,
             "themes" to s.themeNames, "cells" to s.cells.mapIndexed { index, cell ->
                 mapOf("index" to index, "theme" to cell.theme, "cost" to cell.cost, "used" to (index in s.used))
             }, "selected" to s.selected, "respondent" to s.respondent, "excluded" to s.excluded.toList(),
@@ -446,11 +499,12 @@ private class QuizRules : PartyLifecycle<QuizState, QuizSettings> {
             "finalChooser" to s.finalChooser, "finalTheme" to s.finalTheme,
             "reviewText" to if (s.step == "review") s.reviewText else null,
             "answer" to if (reveal) s.revealed else null, "last" to s.last,
+            "options" to if (showQuestion) activeQuestion(s).options.orEmpty() else emptyList<String>(),
             "submitted" to submitted.toList(),
             "eligible" to if (s.isFinal) (if (s.step == "finalStake") eligibleFinal(c) else s.stakes.keys.toList()) else s.order,
-            "maxStakes" to if (s.step in setOf("auction", "finalStake")) s.order.associateWith { maxStake(c, it) } else emptyMap<String, Int>(),
-            "finalResults" to if (reveal && s.isFinal) s.finalResults else emptyMap<String, Int>(),
-            "finalAnswers" to if (reveal && s.isFinal) s.submissions else emptyMap<String, String>()
+            "maxStakes" to if (s.step in setOf("auction", "finalStake", "allStake")) s.order.associateWith { maxStake(c, it) } else emptyMap<String, Int>(),
+            "finalResults" to if (reveal && (s.isFinal || s.selected >= 0 && question(s).kind == "stakeall")) s.finalResults else emptyMap<String, Int>(),
+            "finalAnswers" to if (reveal && (s.isFinal || s.selected >= 0 && question(s).kind == "stakeall")) s.submissions else emptyMap<String, String>()
         )
         return MatchPublicState("QUIZ_PLAY", "Своя игра", submitted,
             c.phase == MatchPhase.PLAYING, data)
