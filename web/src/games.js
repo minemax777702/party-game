@@ -10,7 +10,7 @@ export function availableGames(state) {
 export function gameTitle(mode){return games.find(game=>game.id===mode)?.title||'Неизвестная игра'}
 export function gameInfo(mode) { return games.find(game=>game.id===mode) || null }
 export function privateKey(state, playerId) {
-  return state?.party && playerId ? [state.roomId,state.gameId,state.round,state.party.stage,playerId].join(':') : ''
+  return state?.party && playerId ? [state.roomId,state.gameId,state.round,state.party.stage,playerId,state.party.privateVersion??''].join(':') : ''
 }
 
 const defaultUi = {

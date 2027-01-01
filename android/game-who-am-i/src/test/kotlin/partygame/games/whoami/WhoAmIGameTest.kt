@@ -166,6 +166,47 @@ class WhoAmIGameTest {
         assertEquals(600, f.game.presentation().players.values.sumOf { it["score"] as Int })
     }
 
+    @Test fun chaosEconomyAndDuelTimeoutPreserveMainTurn() {
+        val f = Fixture(2, WhoAmISettings(variant = "chaos"))
+        val first = f.current
+        val other = f.order.first { it != first }
+        fun coins(player: String) = (f.party["coins"] as Map<*, *>)[player]
+        assertEquals(30, coins(first))
+        repeat(4) { f.vote("yes") }
+        assertEquals(65, coins(first))
+        f.vote("no")
+        assertEquals(other, f.current)
+        val oldCard = f.secrets(other).getValue(first)
+        f.command(first, "whoAttack", "ability" to "replace")
+        assertEquals(5, coins(first))
+        assertEquals("duel", f.party["step"])
+        assertThrows(IllegalStateException::class.java) { f.command(first, "whoAttack", "ability" to "replace") }
+        f.command(other, "whoDuelAnswer", "index" to 0, "choice" to 0)
+        f.time += 60_001
+        assertTrue(f.game.tick())
+        assertEquals("ask", f.party["step"])
+        assertEquals(other, f.current)
+        assertNotEquals(oldCard, f.secrets(other)[first])
+        assertTrue((f.party["changedCards"] as List<*>).contains(first))
+        assertFalse(f.secrets(first).containsKey(first))
+        assertEquals(40, coins(other))
+    }
+
+    @Test fun unknownCardReplacementRequiresMajorityAndDoesNotRevealOwnCard() {
+        val f = Fixture(3)
+        val player = f.current
+        val voters = f.order.filter { it != player }
+        val original = f.secrets(voters.first()).getValue(player)
+        f.command(voters[0], "whoReplaceUnknown")
+        assertEquals(original, f.secrets(voters[0])[player])
+        f.command(voters[1], "whoReplaceUnknown")
+        assertNotEquals(original, f.secrets(voters[0])[player])
+        assertTrue((f.party["changedCards"] as List<*>).contains(player))
+        assertFalse(f.party.containsKey("coins"))
+        assertFalse(f.secrets(player).containsKey(player))
+        assertThrows(IllegalStateException::class.java) { f.command(voters[0], "whoReplaceUnknown") }
+    }
+
     @Test fun untimedTurnsSupportManualPassAndQuestionLimit() {
         val f = Fixture(3, WhoAmISettings(turnSeconds = 0, questions = 1))
         val first = f.current

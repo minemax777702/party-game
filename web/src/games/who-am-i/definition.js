@@ -5,7 +5,7 @@ export const whoAmI = /* @__PURE__ */ Object.freeze({
   ui:{
     lobby:state=>[{icon:'star',text:(state.whoSettings?.rounds||1)+' раунд(а)'},{icon:'users',text:'2–8 игроков'}],
     pause:state=>state.phase==='QUESTION' && Boolean(state.party?.timed),
-    skip:state=>state.phase==='QUESTION',
+    skip:state=>state.phase==='QUESTION' && state.party?.step!=='duel',
     privatePolling:state=>state.phase==='QUESTION' && ['WHO_ASSIGN','WHO_PLAY'].includes(state.party?.stage),
     privateOnce:()=>true,
     resultsBoard:true,

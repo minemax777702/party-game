@@ -10,6 +10,7 @@ import Timer from './Timer.vue'
 import VoteProgress from './VoteProgress.vue'
 import Roster from './Roster.vue'
 import Results from './Results.vue'
+import Duel from './Duel.vue'
 import { roundPlace,hasOtherGuessers } from './presentation.js'
 
 const props=defineProps({state:Object,me:Object,interactive:Boolean,disabled:Boolean})
@@ -38,6 +39,18 @@ const progressPlayers=computed(()=>step.value==='assign'?players.value:voters.va
 const progressCompleted=computed(()=>(step.value==='assign'?party.value.assigned:party.value.votes)||[])
 const showProgress=computed(()=>props.interactive&&(step.value==='assign'||voting.value)&&progressPlayers.value.length>1)
 const canPass=computed(()=>hasOtherGuessers(party.value))
+const chaos=computed(()=>party.value.variant==='chaos')
+const balance=computed(()=>party.value.coins?.[props.me?.id]??0)
+const canAttack=computed(()=>chaos.value&&eligible.value&&!mine.value&&myPlace.value===null&&party.value.attackAvailable&&(party.value.attacks?.[props.me?.id]??0)<2)
+const canReplaceUnknown=computed(()=>eligible.value&&!mine.value&&step.value==='ask'&&party.value.replacementAvailable&&!party.value.replacementVotes?.includes(props.me?.id)&&Boolean(character.value))
+const changed=computed(()=>props.interactive&&party.value.changedCards?.includes(props.me?.id))
+const outcome=computed(()=>party.value.duelOutcome)
+const duelMessage=computed(()=>{
+  const result=outcome.value
+  if(!result||!props.interactive||![result.attacker,result.defender].includes(props.me?.id))return ''
+  if(!result.winner)return 'Ничья. Атака отменена.'
+  return result.winner===props.me?.id?'Ты победил в дуэли!':'Ты проиграл дуэль.'
+})
 const canVote=computed(()=>eligible.value&&!mine.value&&voting.value&&!voted.value)
 const privateCharacters=computed(()=>players.value.filter(player=>player.id!==props.me?.id&&privateData.value?.characters?.[player.id]))
 const heading=computed(()=>{
@@ -67,11 +80,16 @@ function send(action,fields={}){
   <section class="who-board" :class="interactive?'who-mobile':'who-tv'">
     <header class="who-header">
       <div class="who-brand"><span class="who-mark" aria-hidden="true">?</span><h2>Кто я?</h2></div>
+      <span v-if="chaos&&interactive" class="chaos-balance" aria-label="Монеты">🪙 {{balance}}</span>
       <div class="who-round" :aria-label="'Раунд '+state.round+' из '+party.rounds"><span>Раунд {{state.round}}</span><span class="who-round-dots" aria-hidden="true"><i v-for="n in party.rounds" :key="n" :class="{passed:n<state.round,current:n===state.round}"></i></span></div>
     </header>
     <Results v-if="step==='finished'" :state="state" :players="players" :me="me" :interactive="interactive"/>
     <div v-else class="who-layout">
       <div class="who-stage">
+        <Duel v-if="step==='duel'" :party="party" :player-map="playerMap" :me="me" :interactive="interactive" :locked="locked" :paused="state.paused" @command="send"/>
+        <template v-else>
+        <div v-if="changed" class="chaos-notice" role="status">У тебя новый персонаж! Начинай угадывать заново.</div>
+        <div v-if="duelMessage" class="chaos-notice" role="status">{{duelMessage}}</div>
         <div class="who-hero" :class="{'my-turn':mine,'is-paused':state.paused,'is-assignment':step==='assign','is-timed':party.timed,'is-voting':voting}">
           <div :key="heading" class="who-hero-top" aria-live="polite">
             <span v-if="myPlace!==null" class="who-earned"><Icon name="trophy" size="15"/> {{myPlace===1?'Первое место':myPlace+' место'}}</span>
@@ -111,9 +129,15 @@ function send(action,fields={}){
             <UiButton class="who-no" icon="close" :disabled="locked||!character" @click="send('whoVote',{answer:'no'})">Нет</UiButton>
             <UiButton class="who-unknown" :disabled="locked||!character" @click="send('whoVote',{answer:'unknown'})">Не знаю</UiButton>
           </div>
+          <div v-if="canAttack" class="chaos-shop">
+            <UiButton :disabled="locked||balance<60||!party.attackReplaceAvailable" @click="send('whoAttack',{ability:'replace'})">Подмена · 60</UiButton>
+            <UiButton :disabled="locked||balance<40" @click="send('whoAttack',{ability:'steal'})">Кража · 40</UiButton>
+          </div>
+          <UiButton v-if="canReplaceUnknown" :disabled="locked" @click="send('whoReplaceUnknown')">Не знаю персонажа</UiButton>
           <div v-if="eligible&&step!=='assign'" class="who-secondary">
             <UiButton class="who-cards-button" icon="users" :disabled="!privateData?.characters" @click="showCards=true">Персонажи игроков <Icon name="arrow" size="17"/></UiButton>
           </div>
+        </template>
         </template>
       </div>
       <Roster v-if="!interactive" :players="players" :party="party"/>
@@ -129,3 +153,9 @@ function send(action,fields={}){
   </section>
 </template>
 <style scoped src="./show.css"></style>
+<style scoped>
+.chaos-balance{color:#ffdc91;font-weight:800;white-space:nowrap;margin-left:auto}
+.chaos-notice{padding:10px 12px;border:1px solid #8171b2;border-radius:12px;background:#39324f;color:#f4edff;font-size:14px}
+.chaos-shop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.who-tv :deep(.chaos-duel){flex:1;justify-content:center}
+</style>

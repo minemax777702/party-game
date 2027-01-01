@@ -3,8 +3,12 @@ import { reactive } from 'vue'
 import UiButton from '../../components/UiButton.vue'
 const props=defineProps({state:Object,disabled:Boolean})
 const emit=defineEmits(['save'])
-const settings=reactive({category:'all',difficulty:'normal',assignment:'automatic',turnSeconds:60,questions:0,finish:'full',rounds:1,...props.state.whoSettings})
+const settings=reactive({variant:'classic',category:'all',difficulty:'normal',assignment:'automatic',turnSeconds:60,questions:0,finish:'full',rounds:1,...props.state.whoSettings})
 const groups=[
+  {key:'variant',title:'Режим игры',options:[
+    {value:'classic',label:'Классический',description:'Угадывайте персонажей без монет и дуэлей.'},
+    {value:'chaos',label:'Хаос',description:'Зарабатывайте монеты за ответы «Да» и бросайте вызов соперникам.'}
+  ]},
   {key:'assignment',title:'Кто придумывает персонажей?',options:[
     {value:'automatic',label:'Игра',description:'Каждому достанется случайный персонаж.'},
     {value:'players',label:'Игроки',description:'Участники придумывают персонажей друг для друга.'}
@@ -48,7 +52,7 @@ function description(group){
       </fieldset>
       <label v-if="group.key==='assignment'" class="field rule-category">
         Категория случайных персонажей
-        <select v-model="settings.category" :disabled="disabled"><option value="all">Все категории</option><option value="people">Известные люди</option><option value="fiction">Персонажи кино, мультфильмов и игр</option><option value="fairy">Сказочные персонажи</option><option value="animals">Животные</option><option value="jobs">Профессии</option><option value="objects">Предметы</option></select>
+        <select v-model="settings.category" :disabled="disabled"><option value="all">Все категории</option><option value="people">Известные люди</option><option value="fiction">Персонажи кино, мультфильмов и игр</option><option value="fairy">Сказочные персонажи</option><option value="animals">Животные</option><option value="plants">Растения</option><option value="jobs">Профессии</option><option value="objects">Предметы</option></select>
         <small v-if="settings.assignment==='players'">Используется, если игрок не успеет придумать персонажа.</small>
       </label>
       </template>

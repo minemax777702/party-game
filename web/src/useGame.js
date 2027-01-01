@@ -147,7 +147,8 @@ export function useGame(role) {
   function applyPersonal(result) {
     const current = state.value, scope = privateScope.value
     if (stopped || !result || !scope || result.roomId !== current?.roomId || result.gameId !== current.gameId ||
-        result.round !== current.round || result.stage !== current.party?.stage) return
+        result.round !== current.round || result.stage !== current.party?.stage ||
+        (current.party?.privateVersion != null && result.privateVersion !== current.party.privateVersion)) return
     const previous = personal.value
     if (previous?.scope === scope && Number.isFinite(previous.privateSequence) && Number.isFinite(result.privateSequence) && previous.privateSequence > result.privateSequence) return
     if (previous?.scope === scope && JSON.stringify(previous) === JSON.stringify({...result,scope})) return

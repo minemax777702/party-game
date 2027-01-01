@@ -161,7 +161,7 @@ try {
       if(body.action==='whoSettings'){
         settingsSaves++
         assert.equal(body.finish,'quick')
-        state.whoSettings={category:body.category,difficulty:body.difficulty,assignment:body.assignment,turnSeconds:body.turnSeconds,questions:body.questions,finish:body.finish,rounds:body.rounds}
+        state.whoSettings={category:body.category,difficulty:body.difficulty,assignment:body.assignment,turnSeconds:body.turnSeconds,questions:body.questions,finish:body.finish,rounds:body.rounds,variant:body.variant}
         state.sequence++
       }
       return route.fulfill({json:{protocolVersion:1,ok:true,state}})

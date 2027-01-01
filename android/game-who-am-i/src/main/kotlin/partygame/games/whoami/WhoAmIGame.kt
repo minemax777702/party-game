@@ -11,7 +11,8 @@ data class WhoAmISettings(
     val turnSeconds: Int = 60,
     val questions: Int = 0,
     val finish: String = "full",
-    val rounds: Int = 1
+    val rounds: Int = 1,
+    val variant: String? = "classic"
 ) : PartyGameSettings, Serializable {
     init {
         require(category == "all" || category in WhoAmICards.categories)
@@ -21,6 +22,7 @@ data class WhoAmISettings(
         require(questions in setOf(0, 1, 3))
         require(finish in setOf("quick", "classic", "full"))
         require(rounds in 1..5)
+        require(variant in setOf("classic", "chaos"))
     }
     private companion object { const val serialVersionUID = 1L }
 }
@@ -29,6 +31,10 @@ private data class Assign(val card: String) : PartyCommand
 private data class Begin(val revision: Int, val guess: Boolean) : PartyCommand
 private data class Vote(val revision: Int, val answer: String) : PartyCommand
 private data class Pass(val revision: Int) : PartyCommand
+private data class ReplaceUnknown(val revision: Int) : PartyCommand
+private data class Attack(val revision: Int, val ability: String) : PartyCommand
+private data class Defend(val revision: Int, val ability: String) : PartyCommand
+private data class DuelAnswer(val revision: Int, val index: Int, val choice: Int) : PartyCommand
 
 internal data class WhoAmIState(
     var order: List<String> = emptyList(),
@@ -43,7 +49,8 @@ internal data class WhoAmIState(
     var questionsAsked: Int = 0,
     var totalQuestions: MutableMap<String, Int> = linkedMapOf(),
     var turnRemaining: Long = 0,
-    var last: String = ""
+    var last: String = "",
+    var extras: WhoExtras? = null
 ) : Serializable {
     private companion object { const val serialVersionUID = 1L }
 }
@@ -53,14 +60,18 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
     override val settingsActions: Map<String, (CommandPayload) -> PartyGameSettings> = mapOf(
         "whoSettings" to { p -> WhoAmISettings(p.requiredString("category"), p.requiredString("difficulty"),
             p.requiredString("assignment"), p.requiredInt("turnSeconds"), p.requiredInt("questions"),
-            p.requiredString("finish"), p.requiredInt("rounds")) }
+            p.requiredString("finish"), p.requiredInt("rounds"), (p["variant"] ?: "classic") as String) }
     )
     override val commands: Map<String, CommandDecoder> = mapOf(
         "whoAssign" to { Assign(it.requiredString("card").also { card -> require(card.trim().length in 1..60 && card.none(Char::isISOControl)) }) },
         "whoQuestion" to { Begin(it.requiredInt("revision"), false) },
         "whoGuess" to { Begin(it.requiredInt("revision"), true) },
         "whoVote" to { Vote(it.requiredInt("revision"), it.requiredString("answer").also { answer -> require(answer in setOf("yes", "no", "unknown")) }) },
-        "whoPass" to { Pass(it.requiredInt("revision")) }
+        "whoPass" to { Pass(it.requiredInt("revision")) },
+        "whoReplaceUnknown" to { ReplaceUnknown(it.requiredInt("revision")) },
+        "whoAttack" to { Attack(it.requiredInt("revision"), it.requiredString("ability")) },
+        "whoDefend" to { Defend(it.requiredInt("revision"), it.requiredString("ability")) },
+        "whoDuelAnswer" to { DuelAnswer(it.requiredInt("revision"), it.requiredInt("index"), it.requiredInt("choice")) }
     )
     override fun defaultSettings() = WhoAmISettings()
     override fun decodeSettings(settings: PartyGameSettings) = settings as? WhoAmISettings ?: error("Недопустимые настройки")
@@ -68,18 +79,24 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
     override fun copyState(state: WhoAmIState) = state.copy(
         order = state.order.toList(), cards = LinkedHashMap(state.cards), usedCards = LinkedHashSet(state.usedCards),
         assigned = LinkedHashSet(state.assigned), places = ArrayList(state.places), votes = LinkedHashMap(state.votes),
-        totalQuestions = LinkedHashMap(state.totalQuestions)
+        totalQuestions = LinkedHashMap(state.totalQuestions), extras = state.extras?.deepCopy()
     )
     override fun restoreState(state: Serializable) = copyState(state as WhoAmIState)
     override fun lobbyFields(settings: WhoAmISettings) = mapOf("whoSettings" to mapOf(
         "category" to settings.category, "difficulty" to settings.difficulty, "assignment" to settings.assignment,
         "turnSeconds" to settings.turnSeconds, "questions" to settings.questions, "finish" to settings.finish,
-        "rounds" to settings.rounds
+        "rounds" to settings.rounds, "variant" to (settings.variant ?: "classic")
     ))
 
     override fun open(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
         val s = context.state
         val order = context.players.keys.toList().shuffled(context.random)
+        val previous = s.extras
+        s.extras = WhoExtras().apply {
+            if (context.settings.variant == "chaos") {
+                order.forEach { coins[it] = previous?.coins?.get(it) ?: 30 }
+            }
+        }
         s.order = order
         s.cards.clear()
         s.assigned.clear()
@@ -100,11 +117,77 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
 
     private fun target(s: WhoAmIState, player: String): String = s.order[(s.order.indexOf(player) + 1) % s.order.size]
     private fun current(s: WhoAmIState) = s.order[s.current]
+    private fun extra(s: WhoAmIState): WhoExtras = s.extras ?: WhoExtras().also { s.extras = it }
+    private fun replacementPool(context: PartyMatchContext<WhoAmIState, WhoAmISettings>): List<String> =
+        WhoAmICards.catalog(context.settings.category, context.settings.difficulty)
+            .filterNot { it in context.state.usedCards || it in context.state.cards.values }
+
+    private fun replaceCard(context: PartyMatchContext<WhoAmIState, WhoAmISettings>, player: String) {
+        val s = context.state
+        val e = extra(s)
+        val card = replacementPool(context).random(context.random)
+        s.cards[player] = card
+        s.usedCards.add(card)
+        e.privateVersion++
+        e.changedCards.add(player)
+        if (player == current(s)) {
+            s.questionsAsked = 0
+            s.turnRemaining = context.settings.turnSeconds * 1000L
+        }
+    }
+
+    private fun finishDuel(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
+        val s = context.state
+        val e = extra(s)
+        val duel = checkNotNull(e.duel)
+        val a = duel.attacker
+        val b = duel.defender
+        val aProgress = duel.progress.getValue(a)
+        val bProgress = duel.progress.getValue(b)
+        val winner = when {
+            aProgress == 0 && bProgress > 0 -> b
+            bProgress == 0 && aProgress > 0 -> a
+            duel.scores.getValue(a) > duel.scores.getValue(b) -> a
+            duel.scores.getValue(b) > duel.scores.getValue(a) -> b
+            else -> null
+        }
+        var changed: String? = null
+        if (winner != null) {
+            val loser = if (winner == a) b else a
+            if (duel.ability == "replace") {
+                replaceCard(context, loser)
+                changed = loser
+            } else {
+                e.transfer(loser, winner, 20)
+            }
+            e.credit(winner, 10)
+            if (duel.defense == "reflect") {
+                if (winner == b) e.transfer(a, b, 20)
+                else e.credit(b, -10)
+            }
+        }
+        e.outcome = mapOf("attacker" to a, "defender" to b, "winner" to (winner ?: ""),
+            "ability" to duel.ability, "changed" to (changed ?: ""))
+        e.protection[b] = 2
+        e.duel = null
+        s.step = "ask"
+        s.revision++
+        s.votes.clear()
+        e.replacementVotes.clear()
+        val remaining = if (changed == current(s)) s.turnRemaining else duel.remaining
+        s.turnRemaining = remaining
+        context.transition(MatchPhase.PLAYING, remaining)
+    }
     private fun beginTurn(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
         val s = context.state
         s.step = "ask"
         s.revision++
         s.votes.clear()
+        extra(s).apply {
+            attackedThisTurn = false
+            replacementVotes.clear()
+            outcome = null
+        }
         s.questionsAsked = 0
         s.turnRemaining = context.settings.turnSeconds * 1000L
         context.transition(MatchPhase.PLAYING, if (s.turnRemaining > 0) s.turnRemaining else 0)
@@ -115,6 +198,11 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
     }
     private fun nextTurn(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
         val s = context.state
+        val e = extra(s)
+        val player = current(s)
+        e.protection[player]?.let { remaining ->
+            if (remaining <= 1) e.protection.remove(player) else e.protection[player] = remaining - 1
+        }
         repeat(s.order.size) {
             s.current = (s.current + 1) % s.order.size
             if (current(s) !in s.places) {
@@ -146,6 +234,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         }
         if (guess && answer == "yes") {
             s.places.add(player)
+            if (context.settings.variant == "chaos") extra(s).credit(player, 20)
             val place = s.places.size
             context.award(player, (s.order.size - place + 1) * 100, "Угадал · место $place")
             s.last = "${context.players.getValue(player)} — угадал!"
@@ -162,6 +251,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             nextTurn(context)
             return
         }
+        if (answer == "yes" && context.settings.variant == "chaos") extra(s).rewardYes(player)
         s.last = when (answer) { "yes" -> "Да"; "no" -> "Нет"; else -> "Не знаю / нет большинства" }
         val limit = context.settings.questions
         if (answer == "no" || (limit > 0 && s.questionsAsked >= limit) ||
@@ -190,6 +280,7 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             }
             is Begin -> {
                 check(command.revision == s.revision && s.step == "ask" && request.player == current(s)) { "Сейчас другой ход" }
+                extra(s).apply { changedCards.remove(request.player); replacementVotes.clear(); outcome = null }
                 s.turnRemaining = if (context.settings.turnSeconds > 0) (context.deadline - context.clock()).coerceAtLeast(0) else 0
                 if (!command.guess) {
                     s.questionsAsked++
@@ -206,6 +297,70 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
                 s.votes[request.player] = command.answer
                 if (s.votes.size == s.order.size - 1) resolveVote(context)
             }
+            is ReplaceUnknown -> {
+                val e = extra(s)
+                val player = current(s)
+                check(command.revision == s.revision && s.step == "ask" && request.player != player)
+                check(player !in e.replacedByVote && replacementPool(context).isNotEmpty())
+                check(e.replacementVotes.add(request.player)) { "Голос уже принят" }
+                if (e.replacementVotes.size * 2 > s.order.size - 1) {
+                    replaceCard(context, player)
+                    e.replacedByVote.add(player)
+                    e.replacementVotes.clear()
+                    s.revision++
+                    context.transition(MatchPhase.PLAYING, s.turnRemaining)
+                }
+            }
+            is Attack -> {
+                val e = extra(s)
+                val player = current(s)
+                check(context.settings.variant == "chaos" && command.revision == s.revision && s.step == "ask")
+                check(request.player != player && request.player !in s.places && player !in s.places)
+                check(!e.attackedThisTurn && player !in e.protection && (e.attacks[request.player] ?: 0) < 2)
+                val cost = when (command.ability) {
+                    "replace" -> { check(replacementPool(context).isNotEmpty()); 60 }
+                    "steal" -> 40
+                    else -> error("Неизвестная способность")
+                }
+                check(context.settings.turnSeconds == 0 || context.deadline > context.clock())
+                e.spend(request.player, cost)
+                e.attacks[request.player] = (e.attacks[request.player] ?: 0) + 1
+                e.attackedThisTurn = true
+                e.replacementVotes.clear()
+                e.outcome = null
+                val (kind, tasks) = WhoDuelTasks.create(context.random)
+                val remaining = if (context.settings.turnSeconds > 0) (context.deadline - context.clock()).coerceAtLeast(0) else 0
+                e.duel = WhoDuel(request.player, player, command.ability, kind, tasks, remaining)
+                s.step = "duel"
+                s.revision++
+                context.transition(MatchPhase.PLAYING, WhoDuelTasks.seconds * 1000L)
+            }
+            is Defend -> {
+                val e = extra(s)
+                val duel = checkNotNull(e.duel)
+                check(s.step == "duel" && command.revision == s.revision && request.player == duel.defender)
+                check(duel.defense.isEmpty() && duel.progress.getValue(request.player) == 0 && !duel.retryUsed)
+                val cost = when (command.ability) { "shield" -> 20; "reflect" -> 30; else -> error("Неизвестная защита") }
+                e.spend(request.player, cost)
+                duel.defense = command.ability
+            }
+            is DuelAnswer -> {
+                val e = extra(s)
+                val duel = checkNotNull(e.duel)
+                check(s.step == "duel" && command.revision == s.revision && request.player in duel.progress)
+                val index = duel.progress.getValue(request.player)
+                check(command.index == index && index in duel.tasks.indices && command.choice in 0..3)
+                val correct = command.choice == duel.tasks[index].answer
+                if (!correct && request.player == duel.defender && duel.defense == "shield" && !duel.retryUsed) {
+                    duel.retryUsed = true
+                    // A retry is a new revision, preventing replay of the failed answer.
+                    s.revision++
+                } else {
+                    if (correct) duel.scores[request.player] = duel.scores.getValue(request.player) + 1
+                    duel.progress[request.player] = index + 1
+                    if (duel.progress.values.all { it == duel.tasks.size }) finishDuel(context)
+                }
+            }
             is Pass -> {
                 check(command.revision == s.revision && s.step == "ask" && request.player == current(s))
                 s.last = "Ход передан"
@@ -218,12 +373,14 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
         context.phase == MatchPhase.PLAYING && (context.state.step != "ask" || context.settings.turnSeconds > 0)
     override fun skip(context: PartyMatchContext<WhoAmIState, WhoAmISettings>) {
         check(context.phase == MatchPhase.PLAYING)
+        check(context.state.step != "duel") { "Дуэль нельзя пропустить" }
         if (context.state.step == "assign") startPlaying(context)
         else { context.state.last = "Ход пропущен"; nextTurn(context) }
     }
     override fun tick(context: PartyMatchContext<WhoAmIState, WhoAmISettings>): Boolean {
         when (context.state.step) {
             "assign" -> startPlaying(context)
+            "duel" -> finishDuel(context)
             "ask" -> {
                 if (context.settings.turnSeconds == 0) return false
                 context.state.last = "Время хода истекло"
@@ -250,16 +407,31 @@ private class WhoAmIRules : PartyLifecycle<WhoAmIState, WhoAmISettings> {
             "order" to s.order, "places" to s.places.toList(), "votes" to s.votes.keys.toList(),
             "assigned" to s.assigned.toList(), "questionsAsked" to s.questionsAsked, "questionCounts" to s.totalQuestions.toMap(),
             "last" to s.last, "rounds" to context.settings.rounds,
-            "duration" to when (s.step) { "assign" -> 60; "vote", "guess" -> 20; else -> context.settings.turnSeconds }
+            "duration" to when (s.step) { "assign" -> 60; "vote", "guess" -> 20; "duel" -> WhoDuelTasks.seconds; else -> context.settings.turnSeconds }
         )
+        val e = extra(s)
+        data["privateVersion"] = e.privateVersion
+        data["changedCards"] = e.changedCards.toList()
+        data["replacementVotes"] = e.replacementVotes.toList()
+        data["replacementAvailable"] = !done && s.step == "ask" && current(s) !in e.replacedByVote && replacementPool(context).isNotEmpty()
+        if (context.settings.variant == "chaos") {
+            data["variant"] = "chaos"
+            data["coins"] = e.coins.toMap()
+            data["attacks"] = e.attacks.toMap()
+            data["attackAvailable"] = !done && s.step == "ask" && !e.attackedThisTurn && current(s) !in e.protection
+            data["attackReplaceAvailable"] = replacementPool(context).isNotEmpty()
+            data["duel"] = e.duel?.publicFields()
+            data["duelOutcome"] = e.outcome
+        }
         if (done) data["characters"] = s.cards.toMap()
         return MatchPublicState(if (assignment) "WHO_ASSIGN" else "WHO_PLAY",
             if (assignment) "Назначьте персонажей" else "Кто я?", if (assignment) s.assigned.toSet() else s.places.toSet(), timed, data)
     }
     override fun privateState(context: PartyMatchContext<WhoAmIState, WhoAmISettings>, player: String): Map<String, Any?> {
         val s = context.state
-        return if (s.step == "assign") mapOf("assignTarget" to target(s, player))
-        else mapOf("characters" to s.cards.filterKeys { it != player })
+        val version = extra(s).privateVersion
+        return if (s.step == "assign") mapOf("assignTarget" to target(s, player), "privateVersion" to version)
+        else mapOf("characters" to s.cards.filterKeys { it != player }, "privateVersion" to version)
     }
 }
 
