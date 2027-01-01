@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.ApplicationInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -265,7 +266,9 @@ class MainActivity : Activity() {
         status.text = failure ?: "Подключите телевизор и смартфоны к одной сети Wi-Fi."
         if (!initialUpdateChecked) {
             initialUpdateChecked = true
-            updateManager.checkAutomatically()
+            val skipAutomaticUpdates = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+                intent.getBooleanExtra("partygame.host.SKIP_AUTOMATIC_UPDATES", false)
+            if (!skipAutomaticUpdates) updateManager.checkAutomatically()
         }
     }
 

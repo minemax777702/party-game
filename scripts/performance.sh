@@ -9,7 +9,9 @@ adb shell wm size 1080x1920
 adb shell wm density 320
 adb shell pm grant partygame.host android.permission.POST_NOTIFICATIONS || true
 adb shell am force-stop partygame.host
-adb shell am start -W -n partygame.host/.MainActivity > performance-results/startup.txt
+# Prevent asynchronous release prompts from interrupting the benchmark on debug builds.
+adb shell am start -W -n partygame.host/.MainActivity \
+  --ez partygame.host.SKIP_AUTOMATIC_UPDATES true > performance-results/startup.txt
 find_control() {
   local target="$1"
   for attempt in $(seq 1 15); do
