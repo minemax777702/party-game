@@ -19,3 +19,6 @@ project(":server").projectDir = file("android/server")
 
 include(":game-runtime")
 project(":game-runtime").projectDir = file("android/game-runtime")
+
+include(":game-who-am-i")
+project(":game-who-am-i").projectDir = file("android/game-who-am-i")

@@ -42,7 +42,7 @@ class EmptyGameHostTest {
         val lobby = Lobby("Host")
         val first = lobby.join("First")
         val second = lobby.join("Second")
-        PartyGameHostFactory.create(File("."), null).use { host ->
+        PartyGameHostFactory.createWithGames(File("."), null, emptyMap()).use { host ->
             val publicState = host.state(lobby.snapshot().players).toString()
             for (session in listOf(lobby.hostSession, first, second)) {
                 assertFalse(publicState.contains(session.token))
@@ -55,7 +55,7 @@ class EmptyGameHostTest {
     @Test fun emptyRegistrySupportsLobbyAndCheckpoint() {
         val lobby = Lobby("Host")
         lobby.join("Guest")
-        val host = PartyGameHostFactory.create(File("."), null)
+        val host = PartyGameHostFactory.createWithGames(File("."), null, emptyMap())
         host.use {
             assertTrue(it.games.isEmpty())
             assertEquals("", it.defaultMode)
@@ -65,7 +65,7 @@ class EmptyGameHostTest {
             assertEquals(2, state.getJSONArray("players").length())
             assertNull(it.privateState(lobby.hostSession.playerId))
             val saved = it.checkpoint()
-            PartyGameHostFactory.create(File("."), saved).use { restored ->
+            PartyGameHostFactory.createWithGames(File("."), saved, emptyMap()).use { restored ->
                 assertTrue(restored.games.isEmpty())
                 assertEquals("LOBBY", restored.state(lobby.snapshot().players).getString("phase"))
             }

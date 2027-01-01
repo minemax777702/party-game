@@ -1,4 +1,10 @@
-export const games = Object.freeze([])
+import { whoAmI } from './games/who-am-i/definition.js'
+
+export const games = Object.freeze([whoAmI])
+export function availableGames(state) {
+  const enabled = new Set((state?.games || []).map(game => game.id))
+  return games.filter(game => enabled.has(game.id))
+}
 export function gameTitle(mode){return games.find(game=>game.id===mode)?.title||'Неизвестная игра'}
 export function gameInfo(mode) { return games.find(game=>game.id===mode) || null }
 export function privateKey(state, playerId) {

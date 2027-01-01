@@ -44,7 +44,7 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: JVM tests
         if: always()
-        run: gradle -PprebuiltWeb=true :app:compileDebugKotlin :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test --stacktrace
+        run: gradle -PprebuiltWeb=true :app:compileDebugKotlin :server:testDebugUnitTest :game-runtime:testDebugUnitTest :lobby:test :game-who-am-i:test --stacktrace
       - name: Resolve Android dependencies
         if: always()
         run: gradle --no-configuration-cache -I scripts/security-dependencies.init.gradle :app:exportSecurityDependencies

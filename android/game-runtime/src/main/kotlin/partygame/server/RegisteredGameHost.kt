@@ -22,8 +22,8 @@ internal class RegisteredGameHost(
         require(registrations.all { it.contractVersion == partygame.game.GAME_CONTRACT_VERSION }) { "Несовместимая версия игрового контракта" }
         require(games.size == registrations.size && (defaultMode in games || games.isEmpty() && defaultMode.isEmpty()))
         if (saved != null) {
-            require(saved.version == 1 && saved.games.keys == games.keys) { "Неизвестная версия состояния" }
-            for ((id, state) in saved.games) games[id]?.restoreState(state)
+            require(saved.version == 1 && games.keys.containsAll(saved.games.keys)) { "Сохранённая комната содержит отключённую игру" }
+            for ((id, state) in saved.games) games.getValue(id).restoreState(state)
         }
         require(games.values.count { it.active } <= 1) { "В комнате несколько активных игр" }
     }

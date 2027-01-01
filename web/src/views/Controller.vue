@@ -11,7 +11,7 @@ import UiButton from '../components/UiButton.vue'
 import Modal from '../components/Modal.vue'
 import UiStatus from '../components/UiStatus.vue'
 import { rank, invitationCode } from '../state.js'
-import { games, gameInfo, gameTitle, gameUi } from '../games.js'
+import { availableGames, gameTitle, gameUi } from '../games.js'
 const props=defineProps({state:Object,me:Object,administrator:Boolean,pending:Boolean,online:Boolean,loadHistory:Function,settingsRequest:Number})
 const emit=defineEmits(['command','close-room'])
 const name=ref(''),code=ref(invitationCode(location.search)),avatar=ref(0),modal=ref(''),kickTarget=ref(null),volume=ref(35)
@@ -19,7 +19,8 @@ try {name.value=localStorage.getItem('party-player-name')||'';avatar.value=Numbe
 const ready=computed(()=>!props.pending&&props.online)
 const participants=computed(()=>props.state.players.filter(p=>p.participating))
 const place=computed(()=>rank(participants.value).find(p=>p.id===props.me?.id)?.rank)
-const selectedGame=computed(()=>gameInfo(props.state.mode))
+const games=computed(()=>availableGames(props.state))
+const selectedGame=computed(()=>games.value.find(game=>game.id===props.state.mode)||null)
 const selectedSettings=computed(()=>gameSettings(selectedGame.value?.id))
 const partyActive=computed(()=>!!props.state.party)
 const selectedUi=computed(()=>gameUi(props.state.mode))

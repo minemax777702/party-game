@@ -17,9 +17,10 @@ internal class GameResourceDirectories(directory: File) {
 }
 
 object PartyGameHostFactory : GameHostFactory {
-    private val factories = emptyMap<String, (File) -> RegisteredGame>()
+    override fun create(directory: File, saved: Serializable?): GameHost =
+        createWithGames(directory, saved, GameRegistrations.factories)
 
-    override fun create(directory: File, saved: Serializable?): GameHost {
+    internal fun createWithGames(directory: File, saved: Serializable?, factories: Map<String, (File) -> RegisteredGame>): GameHost {
         val checkpoint = saved?.let { it as? RuntimeCheckpoint ?: error("Неизвестный формат состояния") }
         val resources = GameResourceDirectories(directory)
         val registrations = mutableListOf<RegisteredGame>()

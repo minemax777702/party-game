@@ -7,7 +7,8 @@ const allowed = {
   'game-engine': ['game-contract'],
   lobby: [],
   server: ['lobby', 'game-contract'],
-  'game-runtime': ['server', 'game-engine'],
+  'game-runtime': ['server', 'game-engine', 'game-who-am-i'],
+  'game-who-am-i': ['game-engine'],
   host: ['server', 'game-runtime']
 }
 
