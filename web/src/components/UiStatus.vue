@@ -9,8 +9,9 @@ defineProps({
 })
 </script>
 <template>
-  <section :class="[panel ? 'panel empty-screen' : 'empty-state', 'status-' + variant]" :role="variant === 'error' ? 'alert' : 'status'" :aria-busy="variant === 'loading'">
-    <Icon v-if="icon" :name="icon" size="32"/>
+  <section :class="['ui-status', panel ? 'panel empty-screen' : 'empty-state', 'status-' + variant]" :role="variant === 'error' ? 'alert' : 'status'" :aria-busy="variant === 'loading'">
+    <span v-if="variant === 'loading'" class="status-spinner" aria-hidden="true"></span>
+    <Icon v-else-if="icon || variant === 'error'" :name="icon || 'info'" size="32"/>
     <h1 v-if="title">{{ title }}</h1>
     <p v-if="message">{{ message }}</p>
     <slot/>

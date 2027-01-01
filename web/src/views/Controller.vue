@@ -74,9 +74,9 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
           <UiButton icon="music" @click="open('music')">Музыка</UiButton>
           <UiButton icon="history" @click="open('history')">История</UiButton>
         </div>
-        <div v-if="selectedGame" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else message="Пока нет доступных игр"/>
+        <div v-if="selectedGame" class="action-footer host-action-bar"><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="send('start')">Начать игру</UiButton><small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small></div><UiStatus v-else icon="star" title="Пока нет доступных игр" message="Комната готова для подключения участников."/>
       </template>
-      <div v-else class="action-footer"><p class="muted text-center">{{selectedGame ? "Ожидаем начала игры" : "Пока нет доступных игр"}}</p><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
+      <div v-else class="action-footer"><UiStatus :icon="selectedGame ? 'timer' : 'star'" :message="selectedGame ? 'Ожидаем начала игры' : 'Пока нет доступных игр'"/><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>
     </template>
     <template v-else-if="state.phase==='RESULTS'">
       <component :is="gameBoard(state.mode)" v-if="selectedUi.resultsBoard" :state="state" :me="me" interactive disabled/>
@@ -111,7 +111,7 @@ watch(()=>props.state.phase,()=>{if(['kick','settings','history','reset','games'
   <Modal v-if="modal==='history'" title="История игр" @close="modal=''">
     <UiStatus v-if="historyLoading" variant="loading" message="Загрузка истории…"/>
     <UiStatus v-else-if="historyFailed" variant="error" message="Не удалось загрузить историю"><UiButton @click="open('history')">Повторить</UiButton></UiStatus>
-    <UiStatus v-else-if="!history.length" message="Завершённых игр пока нет"/>
+    <UiStatus v-else-if="!history.length" icon="history" message="Завершённых игр пока нет"/>
     <article v-for="game in [...history].reverse()" :key="game.gameId" class="history-entry">
       <h3>{{new Date(game.date).toLocaleString('ru-RU')}}</h3><small>{{gameTitle(game.mode)}} · {{game.rounds}} раундов</small>
       <div v-for="p in rank(game.players.filter(p=>p.participating))" :key="p.id" class="history-row"><span>{{p.rank}}. {{p.name}}</span><strong>{{p.score}}</strong></div>

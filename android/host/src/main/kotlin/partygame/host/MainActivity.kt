@@ -18,6 +18,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.text.InputFilter
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -132,7 +135,12 @@ class MainActivity : Activity() {
         }
         val mark = ImageView(this).apply { setImageResource(partygame.host.R.drawable.ic_party_game) }
         content.addView(mark, LinearLayout.LayoutParams(dp(86), dp(86)).apply { bottomMargin = dp(18) })
-        content.addView(label("Party Game", 34, textColor, true).apply { gravity = Gravity.CENTER })
+        content.addView(label("Party Game", 34, textColor, true).apply {
+            gravity = Gravity.CENTER
+            text = SpannableString("Party Game").apply {
+                setSpan(ForegroundColorSpan(accentColor), 6, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        })
         content.addView(label("Игровая комната для компании", 16, mutedColor).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(30) })
 
@@ -195,7 +203,10 @@ class MainActivity : Activity() {
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             isAllCaps = false
-            setTextColor(if (primary) 0xff17210e.toInt() else textColor)
+            setTextColor(ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(if (primary) 0xff34402a.toInt() else mutedColor, if (primary) 0xff17210e.toInt() else textColor)
+            ))
             minHeight = 0
             minimumHeight = 0
             setPadding(dp(12), 0, dp(12), 0)

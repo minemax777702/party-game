@@ -30,6 +30,11 @@ try {
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
     const state={protocolVersion:1,type:'state',roomId:'room',gameId:'',sequence:1,phase:'LOBBY',round:0,total:0,paused:false,remaining:0,players:[...players],mode:'',games:[],party:null,code:'4827',joinUrl:origin+'/play',locked:false,musicEnabled:true,musicVolume:35,history:[]}
+    if(role==='tv' && width===1280){
+      for(let index=1;index<=7;index++){
+        state.players.push({id:'player-'+index,name:'Игрок '+index+' с длинным именем',connected:index!==7,avatar:index})
+      }
+    }
     if(role==='host') await page.addInitScript(()=>sessionStorage.setItem('party-session:host',JSON.stringify({id:'host',token:'test'})))
     let disconnected=false
     await page.route('**/api/state',route=>disconnected ? route.abort() : route.fulfill({json:state}))
@@ -81,6 +86,14 @@ try {
     assert.equal(await page.getByRole('button',{name:'Начать игру'}).count(),0)
     assert.equal(await page.getByRole('button',{name:/Выбрать игру/}).count(),0)
     if(role==='tv' && width===1280){
+      const roster=page.locator('.tv-roster')
+      const lastPlayer=roster.locator('.player').last()
+      assert.equal(await roster.locator('.player').count(),8)
+      assert.equal(await lastPlayer.locator('.player-offline-label').textContent(),'Нет связи')
+      assert.equal(await lastPlayer.evaluate(element=>element.classList.contains('player-offline')),true)
+      const playerBounds=await lastPlayer.boundingBox()
+      const footerBounds=await roster.locator('.tv-roster-footer').boundingBox()
+      assert.ok(playerBounds.y+playerBounds.height<=footerBounds.y+1,'TV roster must not overlap footer')
       disconnected=true
       await page.getByText('Связь потеряна. Восстанавливаем соединение…').waitFor({timeout:15000})
       disconnected=false
