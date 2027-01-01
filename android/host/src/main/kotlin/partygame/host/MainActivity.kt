@@ -13,6 +13,15 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.ConnectivityManager
+import android.net.Uri
+import partygame.game.GamePackageLimits
+import android.os.Process
+import android.content.pm.PackageManager
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.widget.Toast
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
@@ -61,6 +70,9 @@ class MainActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var updateManager: UpdateManager
 
+    private val packagePickerRequest = 7104
+    private var packagePickerCallback: ValueCallback<Array<Uri>>? = null
+    private var packagePickerInFlight = false
     private var web: WebView? = null
     private var currentRoomUrl: String? = null
     private var isActivityResumed = false
@@ -302,6 +314,40 @@ class MainActivity : Activity() {
             settings.setSupportMultipleWindows(false)
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView,
+                    filePathCallback: ValueCallback<Array<Uri>>,
+                    fileChooserParams: FileChooserParams
+                ): Boolean {
+                    if (webView !== web || webView.url?.substringBefore('#') != roomUrl ||
+                        fileChooserParams.mode != FileChooserParams.MODE_OPEN || fileChooserParams.isCaptureEnabled ||
+                        packagePickerInFlight) {
+                        filePathCallback.onReceiveValue(null)
+                        return true
+                    }
+                    packagePickerCallback = filePathCallback
+                    packagePickerInFlight = true
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+                    }
+                    try {
+                        startActivityForResult(intent, packagePickerRequest)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        packagePickerInFlight = false
+                        finishPackagePicker(null)
+                        Toast.makeText(this@MainActivity, "Не найдено приложение для выбора файла", Toast.LENGTH_LONG).show()
+                    } catch (_: SecurityException) {
+                        packagePickerInFlight = false
+                        finishPackagePicker(null)
+                        Toast.makeText(this@MainActivity, "Не удалось открыть файлы", Toast.LENGTH_LONG).show()
+                    }
+                    return true
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url
@@ -356,11 +402,56 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    private fun finishPackagePicker(uri: Uri?) {
+        val callback = packagePickerCallback
+        packagePickerCallback = null
+        callback?.onReceiveValue(uri?.let { arrayOf(it) })
+    }
+
+    private fun validPackageUri(uri: Uri): Boolean {
+        if (uri.scheme != "content" || !DocumentsContract.isDocumentUri(this, uri) ||
+            checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) return false
+        val provider = packageManager.resolveContentProvider(uri.authority ?: return false, 0)
+        if (provider?.packageName == packageName) return false
+        return runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use false
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                val name = if (nameIndex >= 0) cursor.getString(nameIndex) else null
+                val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else null
+                name?.endsWith(".siq", ignoreCase = true) == true &&
+                    (size == null || size in 1L..GamePackageLimits.MAX_ARCHIVE_BYTES)
+            } == true
+        }.getOrDefault(false)
+    }
+
+    @Deprecated("Storage Access Framework result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != packagePickerRequest) return
+        packagePickerInFlight = false
+        if (packagePickerCallback == null) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            finishPackagePicker(null)
+            return
+        }
+        if (!validPackageUri(uri)) {
+            finishPackagePicker(null)
+            Toast.makeText(this, "Выберите файл .siq размером до 512 МБ", Toast.LENGTH_LONG).show()
+            return
+        }
+        finishPackagePicker(uri)
+    }
+
     private fun destroyWeb() {
+        finishPackagePicker(null)
         web?.let { view ->
             view.onPause()
             view.stopLoading()
             root.removeView(view)
+            view.webChromeClient = null
             view.webViewClient = WebViewClient()
             view.removeAllViews()
             view.destroy()

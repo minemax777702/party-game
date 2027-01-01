@@ -110,7 +110,7 @@ watch(()=>props.settingsRequest,()=>{if(props.me?.host)open('room-settings')})
         <UiStatus v-if="!me.host" :icon="selectedGame?'timer':'star'" :message="selectedGame?'Ожидаем начала игры':'Пока нет доступных игр'"/>
       </div>
       <div v-if="me.host&&selectedGame" class="action-footer lobby-footer">
-        <UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="requestStart">Начать игру</UiButton>
+        <div v-if="selectedGame.id==='own-quiz'" class="flex gap-2"><UiButton variant="icon" icon="settings" label="Настройки и пакеты «Своя игра»" :disabled="!ready" @click="openGameSettings(selectedGame.id)"/><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="requestStart">Начать игру</UiButton></div><template v-else><UiButton variant="primary" icon="play" :disabled="!ready||connected<selectedGame.minimum||connected>(selectedGame.maximum||8)" @click="requestStart">Начать игру</UiButton></template>
         <small v-if="connected<selectedGame.minimum||connected>(selectedGame.maximum||8)">Игроков: {{selectedGame.maximum===selectedGame.minimum?selectedGame.minimum:selectedGame.minimum+'–'+(selectedGame.maximum||8)}}</small>
       </div>
       <div v-else-if="!me.host" class="action-footer lobby-footer"><UiButton icon="logout" :disabled="!ready" @click="send('leave')">Выйти из комнаты</UiButton></div>

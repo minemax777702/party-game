@@ -76,6 +76,35 @@ class QuizPackageTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun importsArchiveLargerThan100MiBWithoutBufferingMedia() {
+        val dir = Files.createTempDirectory("quiz-large-package").toFile()
+        try {
+            val archive = dir.resolve("large.siq")
+            val storage = dir.resolve("packs").apply { mkdirs() }
+            val question = """<question price="100"><scenario><atom>Видео</atom><atom type="video">@large.mp4</atom></scenario><right><answer>Ответ</answer></right></question>"""
+            val size = 105L * 1024 * 1024
+            val buffer = ByteArray(64 * 1024)
+            ZipOutputStream(archive.outputStream().buffered()).use { output ->
+                output.setLevel(0)
+                output.putNextEntry(ZipEntry("content.xml"))
+                output.write(xml(4, question).toByteArray(Charsets.UTF_8))
+                output.closeEntry()
+                output.putNextEntry(ZipEntry("Video/large.mp4"))
+                var remaining = size
+                while (remaining > 0) {
+                    val count = minOf(remaining, buffer.size.toLong()).toInt()
+                    output.write(buffer, 0, count)
+                    remaining -= count
+                }
+                output.closeEntry()
+            }
+            assertTrue(archive.length() > 100L * 1024 * 1024)
+            val pack = archive.inputStream().buffered().use { QuizPackage.read(it, storage) }
+            val ref = pack.rounds.single().cells.single().question.media.single()
+            assertEquals(size, storage.resolve(pack.id).resolve(ref.id).length())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun rejectsTraversalAndXmlEntities() {
         val dir = Files.createTempDirectory("quiz-reject").toFile()
         try {

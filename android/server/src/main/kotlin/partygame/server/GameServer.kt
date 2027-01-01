@@ -13,6 +13,7 @@ import org.json.JSONObject
 import partygame.lobby.LobbyPhase
 import java.io.File
 import partygame.game.GamePackageSupport
+import partygame.game.GamePackageLimits
 import partygame.game.GameMedia
 import partygame.lobby.Lobby
 import java.io.ByteArrayInputStream
@@ -293,7 +294,7 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         require(session.headers["transfer-encoding"] == null &&
             session.headers["content-type"]?.substringBefore(';')?.trim() == "application/octet-stream") { "Ожидается бинарный пакет" }
         val length = session.headers["content-length"]?.toLongOrNull() ?: -1
-        require(length in 1..(24L * 1024 * 1024)) { "Пакет должен быть не больше 24 МБ" }
+        require(length in 1..GamePackageLimits.MAX_ARCHIVE_BYTES) { "Пакет должен быть не больше 512 МБ" }
         val id = session.headers["x-party-id"].orEmpty()
         val token = session.headers["x-party-token"].orEmpty()
         val mode = session.headers["x-party-mode"].orEmpty()
@@ -309,7 +310,9 @@ class GameServer(private val assets: AssetManager, val address: String, administ
         check(packageBusy.compareAndSet(false, true)) { "Другой пакет уже загружается" }
         var temporary: File? = null
         try {
-            val upload = File.createTempFile("party-package-", ".tmp", checkpointFile.parentFile)
+            val directory = requireNotNull(checkpointFile.parentFile)
+            require(directory.usableSpace >= length + GamePackageLimits.DISK_RESERVE_BYTES) { "Недостаточно места для загрузки пакета" }
+            val upload = File.createTempFile("party-package-", ".tmp", directory)
             temporary = upload
             upload.outputStream().use { output ->
                 val buffer = ByteArray(32 * 1024)

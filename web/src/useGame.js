@@ -217,15 +217,25 @@ export function useGame(role) {
   }
 
   async function importGamePackage(file) {
-    if (stopped || pending.value || role !== 'host' || !session.value || state.value?.phase !== 'LOBBY') return
+    if (stopped || pending.value || role !== 'host' || !session.value || state.value?.phase !== 'LOBBY') {
+      return { ok:false, error:'Импорт доступен администратору в лобби.' }
+    }
     pending.value = true
     error.value = ''
     const generation = epoch
     const identity = session.value
     const mode = state.value.mode
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    let timeout
+    const deadline = new Promise((resolve,reject) => {
+      timeout = setTimeout(() => {
+        controller?.abort()
+        reject(new Error('Превышено время загрузки пакета. Проверьте соединение.'))
+      }, 600000)
+    })
     try {
-      const response = await fetch('/api/game-package', {
-        method: 'POST', cache: 'no-store',
+      const response = await Promise.race([fetch('/api/game-package', {
+        method: 'POST', cache: 'no-store', signal:controller?.signal,
         headers: {
           'Content-Type': 'application/octet-stream',
           'X-Party-Id': identity.id,
@@ -233,15 +243,15 @@ export function useGame(role) {
           'X-Party-Mode': mode
         },
         body: file
-      })
-      const data = await response.json()
-      if (stopped || generation !== epoch) return
+      }), deadline])
+      const data = await Promise.race([response.json(), deadline])
+      if (stopped || generation !== epoch) return {ok:false,error:'Игровая комната изменилась.'}
       if (!response.ok || data.protocolVersion !== PROTOCOL_VERSION || !data.ok) throw new Error(data.error || 'Не удалось импортировать пакет')
       if (data.state) apply(data.state)
       return data
     } catch (failure) {
-      if (!stopped) error.value = failure.message
-    } finally { pending.value = false }
+      return {ok:false,error:failure.message || 'Не удалось импортировать пакет.'}
+    } finally { clearTimeout(timeout); pending.value = false }
   }
 
   function scheduleReconnect() {

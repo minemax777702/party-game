@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.Serializable
+import partygame.game.GamePackageLimits
 import java.io.StringReader
 import java.net.URLDecoder
 import java.util.UUID
@@ -30,8 +31,8 @@ internal data class QuizPack(
 
 internal object QuizPackage {
     private const val XML_LIMIT = 512 * 1024
-    private const val ENTRY_LIMIT = 24 * 1024 * 1024
-    private const val TOTAL_LIMIT = 64 * 1024 * 1024
+    private const val ENTRY_LIMIT = GamePackageLimits.MAX_ENTRY_BYTES
+    private const val TOTAL_LIMIT = GamePackageLimits.MAX_EXPANDED_BYTES
     private val mimeTypes = mapOf(
         "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png",
         "gif" to "image/gif", "webp" to "image/webp", "mp3" to "audio/mpeg",
@@ -55,10 +56,11 @@ internal object QuizPackage {
         val seen = hashSetOf<String>()
         try {
             ZipInputStream(input).use { zip ->
-                val buffer = ByteArray(16 * 1024)
+                val buffer = ByteArray(64 * 1024)
+                var nextSpaceCheck = 0L
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    require(++count <= 512) { "В пакете слишком много файлов" }
+                    require(++count <= 2048) { "В пакете слишком много файлов" }
                     val name = decodeName(entry.name)
                     require(validPath(name) && seen.add(name)) { "Некорректное имя файла в пакете" }
                     val isXml = name == "content.xml" && !entry.isDirectory
@@ -73,8 +75,12 @@ internal object QuizPackage {
                             if (n < 0) break
                             size += n
                             total += n
-                            require(size <= if (isXml) XML_LIMIT else ENTRY_LIMIT) { "Файл пакета слишком большой" }
-                            require(total <= TOTAL_LIMIT) { "Распакованный пакет слишком большой" }
+                            require(size <= if (isXml) XML_LIMIT.toLong() else ENTRY_LIMIT) { "Файл пакета слишком большой" }
+                            require(total <= TOTAL_LIMIT) { "Распакованный пакет превышает 1 ГБ" }
+                            if (fileOutput != null && total >= nextSpaceCheck) {
+                                require(target.usableSpace >= GamePackageLimits.DISK_RESERVE_BYTES + 4L * 1024 * 1024) { "Недостаточно места для распаковки пакета" }
+                                nextSpaceCheck = total + 4L * 1024 * 1024
+                            }
                             xmlOutput?.write(buffer, 0, n)
                             fileOutput?.write(buffer, 0, n)
                         }
