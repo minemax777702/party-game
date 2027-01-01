@@ -72,7 +72,7 @@ function playerCount(game){
   <section class="game-library" aria-labelledby="game-library-heading">
     <div class="game-library-heading">
       <h2 id="game-library-heading">Игры</h2>
-      <span>Выбери игру. Удерживай карточку, чтобы открыть настройки.</span>
+      <span>Выбери, во что сыграть</span>
     </div>
     <div class="game-library-grid" :class="{'single-game':games.length===1}">
       <button v-for="game in games" :key="game.id" type="button" class="game-tile"
