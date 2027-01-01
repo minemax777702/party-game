@@ -17,6 +17,6 @@ dependencies {
     api(project(":game-contract"))
     api("org.nanohttpd:nanohttpd:2.3.1")
     implementation("org.java-websocket:Java-WebSocket:1.5.7")
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
     testImplementation("junit:junit:4.13.2")
 }
